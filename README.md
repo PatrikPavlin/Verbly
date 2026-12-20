@@ -6,16 +6,38 @@ Hold a key, talk, release the key, and the text appears in whatever app you are 
 Everything runs on your Mac with [WhisperKit](https://github.com/argmaxinc/argmax-oss-swift)
 (Whisper on Core ML). There is no cloud, no account and no subscription.
 
-> Status: MVP (hotkey, recording, on-device Whisper, paste, menu bar, floating pill).
+> Status: MVP (hotkey, recording, on-device Whisper, paste, menu bar, floating pill, settings, custom dictionary).
 
-## Requirements
+## Install
+
+Needs an Apple Silicon Mac (M1 or newer) with macOS 14 (Sonoma) or newer.
+
+1. Download the latest **Murmur-x.y.z.dmg** from [Releases](https://github.com/PatrikPavlin/Murmur/releases),
+   open it and drag **Murmur** into **Applications**.
+2. Open Murmur. macOS says it cannot check it for malware and does not open it. This is expected:
+   Murmur is free and not notarized by Apple, which needs a paid developer account.
+3. Open **System Settings > Privacy & Security**, scroll down and click **Open Anyway** next to Murmur.
+   You only do this once.
+
+Or run this in Terminal instead of steps 2 and 3:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Murmur.app
+```
+
+Then continue with [First launch](#first-launch).
+
+**Updating:** replace the app in Applications. If the hotkey or pasting stops working after an update,
+remove Murmur from Accessibility and Input Monitoring (minus button) and add it again.
+
+## Build from source
+
+You need:
 
 - Apple Silicon Mac (M1 or newer)
 - macOS 14 (Sonoma) or newer
 - Xcode 16 or newer
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`
-
-## Build and run
 
 ```bash
 git clone https://github.com/PatrikPavlin/Murmur.git
@@ -45,8 +67,9 @@ The first build takes a few minutes while Xcode compiles WhisperKit.
 2. Allow the **Microphone** prompt.
 3. Allow **Accessibility** and **Input Monitoring** in System Settings > Privacy & Security.
    The menu has buttons that open the right page. After granting Input Monitoring, quit Murmur and run it again.
-4. Wait while the menu says "Preparing model...". The first time, the Whisper model is downloaded
-   (to `~/Library/Application Support/Murmur/Models`) and compiled for the Neural Engine. This happens once per model.
+4. Wait while the menu says "Downloading..." (with a percentage) and then "Preparing...". The first time, the Whisper model
+   is downloaded (to `~/Library/Application Support/Murmur/Models`) and compiled for the Neural Engine.
+   This happens once per model. After that, Murmur needs no internet connection.
 5. Open Notes or any text field, **hold Right Option, say a sentence, release**. The text is pasted.
 
 ## Why each permission is needed
@@ -68,6 +91,7 @@ Open the menu bar icon > **Settings...**
 | Push-to-talk key | Right Option (default), Right Command, Right Control or Fn. Takes effect right away. |
 | Speech model | Base (default, fast), Small, Large v3 (most accurate, recommended) or Large v3 Turbo (fastest large model, 16 GB+ memory). A new model is downloaded the first time you pick it; the old one keeps working until it is ready. |
 | Launch at login | Starts Murmur when you log in. If macOS asks, approve it in System Settings > General > Login Items. |
+| Dictionary (second tab) | Words Whisper keeps getting wrong and what to type instead, for example `swift ui` → `SwiftUI` or `cooper netties` → `Kubernetes`. Matches whole words in any letter case. Leave the right side empty to delete a word. |
 
 Murmur is English only: the language is forced to English, so even the multilingual large models output English.
 
@@ -86,6 +110,8 @@ so for daily use copy `Murmur.app` to `/Applications` (Product > Show Build Fold
 | Permissions keep resetting | The code signature changed between builds. Keep one team in `Local.xcconfig`. In Accessibility and Input Monitoring, remove the old Murmur entry with the minus button and add it again. |
 | Fn key opens the emoji picker | System Settings > Keyboard > "Press 🌐 key to" > Do Nothing. |
 | First run takes minutes | Model download and Core ML compile. Only once per model. |
+| Download percentage stays on one number | The percentage counts files, not bytes, and one file holds most of the model. Wait, it is still downloading. |
+| A name or word is always spelled wrong | Add it in Settings > Dictionary. |
 | Output says "Thank you." on silence | Raise the silence threshold in `Transcriber.swift` (`0.003` to `0.006`). |
 | Mic works but text is empty | Hold the key longer than 0.3 s. Check the Xcode console or Console.app for errors. |
 | Slow transcription | Use a smaller model, or the `turbo` model on a Mac with 16 GB+ RAM. |
@@ -93,8 +119,8 @@ so for daily use copy `Murmur.app` to `/Applications` (Product > Show Build Fold
 ## How it works
 
 ```
-Hold key ──► Record mic ──► Release key ──► Whisper (on-device) ──► Cleanup ──► Paste into focused app
- (hotkey)   (AVAudioEngine)                  (WhisperKit)          (rules)      (clipboard + Cmd+V)
+Hold key ──► Record mic ──► Release key ──► Whisper (on-device) ──► Cleanup ──► Dictionary ──► Paste into focused app
+ (hotkey)   (AVAudioEngine)                  (WhisperKit)          (rules)     (your words)   (clipboard + Cmd+V)
                  │
                  └──► waveform in a floating pill
 ```
@@ -108,9 +134,19 @@ Hold key ──► Record mic ──► Release key ──► Whisper (on-device
 | `AudioRecorder.swift` | Microphone to 16 kHz mono Float32 (`AVAudioEngine`, `AVAudioConverter`) |
 | `Transcriber.swift` | Audio to text with WhisperKit |
 | `Cleaner.swift` | Removes tags like `[BLANK_AUDIO]` and filler words, fixes spacing and capitalization |
+| `CustomDictionary.swift` | Your word replacements, applied after the cleaner |
 | `TextInserter.swift` | Clipboard + Cmd+V, then restores your clipboard |
 | `PillWindow.swift`, `SettingsWindow.swift`, `Views/` | Menu, settings, floating pill and waveform |
 
 Project settings (no App Sandbox, Hardened Runtime with Audio Input, `LSUIElement`, Swift 5 language mode)
 live in `project.yml`, `Murmur/Info.plist` and `Murmur/Murmur.entitlements`.
 Murmur cannot be sandboxed (it watches a global key and pastes into other apps), so it is distributed outside the Mac App Store.
+
+## Releasing
+
+See [RELEASING.md](RELEASING.md): `scripts/build-release.sh` builds the `.dmg`, and pushing a tag
+such as `v0.1.0` makes GitHub build it and create a draft release.
+
+## License
+
+[MIT](LICENSE). WhisperKit and the Whisper models are MIT licensed too.

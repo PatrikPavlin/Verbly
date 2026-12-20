@@ -15,7 +15,12 @@ struct MenuView: View {
             Text("After granting Input Monitoring, quit and reopen Murmur.")
             Button("Try again")                       { controller.start() }
         case .loadingModel:
-            Text("Preparing \(controller.model.title)... (first time can take a few minutes)")
+            switch controller.loadPhase {
+            case .downloading(let fraction):
+                Text("Downloading \(controller.model.title)... \(Int(fraction * 100))%")
+            case .preparing:
+                Text("Preparing \(controller.model.title)... (first time can take a few minutes)")
+            }
         case .error(let message):
             Text(message)
             Button("Try again") { controller.start() }
