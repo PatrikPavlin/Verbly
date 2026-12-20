@@ -27,6 +27,32 @@ if ! command -v xcodegen >/dev/null; then
     exit 1
 fi
 
+# xcodebuild needs the full Xcode app. Many Macs have the Command Line Tools selected
+# instead (xcode-select), so then use Xcode from /Applications, for this script only.
+if ! xcodebuild -version >/dev/null 2>&1; then
+    if [ -d /Applications/Xcode.app ]; then
+        xcode_app=/Applications/Xcode.app
+    else
+        xcode_app="$(find /Applications -maxdepth 1 -name 'Xcode*.app' | sort | tail -n 1)"
+    fi
+    if [ -n "$xcode_app" ] && DEVELOPER_DIR="$xcode_app/Contents/Developer" xcodebuild -version >/dev/null 2>&1; then
+        export DEVELOPER_DIR="$xcode_app/Contents/Developer"
+        echo "==> Using $xcode_app"
+    else
+        echo "error: xcodebuild cannot run. What it says:" >&2
+        DEVELOPER_DIR="${xcode_app:+$xcode_app/Contents/Developer}" xcodebuild -version >&2 || true
+        cat >&2 <<'EOF'
+
+Fixes:
+  - Xcode not installed: install it from the Mac App Store.
+  - License not accepted:  sudo xcodebuild -license accept
+  - First launch not done: open Xcode once, or run: xcodebuild -runFirstLaunch
+  - Select Xcode for good: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+EOF
+        exit 1
+    fi
+fi
+
 echo "==> Generating Murmur.xcodeproj"
 xcodegen generate --quiet
 
