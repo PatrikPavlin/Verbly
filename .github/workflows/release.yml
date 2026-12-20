@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-15 # Apple Silicon, Xcode 16.4 by default
+    runs-on: macos-26 # Apple Silicon, Xcode 26 (mlx-swift-lm needs Swift 6.2)
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4

@@ -25,11 +25,15 @@ struct MenuView: View {
             Text(message)
             Button("Try again") { controller.start() }
         case .recording:
-            Text("Listening... release \(controller.pushToTalkKey.name) to stop, Esc to cancel")
+            if controller.recordingMode == .locked {
+                Text("Listening hands-free... press \(controller.pushToTalkKey.name) to stop, Esc to cancel")
+            } else {
+                Text("Listening... release \(controller.pushToTalkKey.name) to stop, Esc to cancel")
+            }
         case .transcribing:
-            Text("Transcribing...")
+            Text(controller.isPolishing ? "Polishing..." : "Transcribing...")
         case .idle:
-            Text("Hold \(controller.pushToTalkKey.name) to dictate (Esc cancels)")
+            Text("Hold \(controller.pushToTalkKey.name) to dictate, double-tap for hands-free")
         }
 
         if let lastError = controller.lastError {

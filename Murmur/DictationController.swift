@@ -7,12 +7,19 @@ enum SettingsKey {
     static let model = "model"
     static let playSounds = "playSounds"       // on by default
     static let voiceCommands = "voiceCommands" // on by default
+    static let aiCleanup = "aiCleanup"         // on by default
+    static let cleanupModel = "cleanupModel"
+    static let appStyles = "appStyles"         // on by default
+    static let handsFree = "handsFree"         // on by default
 }
 
 /// The state machine that wires everything together:
 ///
 ///     loadingModel → idle ⇄ recording → transcribing → idle
 ///                      └── needsPermissions / error
+///
+/// The AI cleanup model loads on the side and never blocks dictation: until it is
+/// ready (or if it fails), the rule-based cleaner alone is used.
 @MainActor
 final class DictationController: ObservableObject {
     static let shared = DictationController()
@@ -33,6 +40,15 @@ final class DictationController: ObservableObject {
     /// What the model load is doing while `state == .loadingModel` (download % or preparing).
     @Published private(set) var loadPhase: ModelLoadPhase = .preparing
 
+    /// While transcribing: false = Whisper is running, true = the AI cleanup is running.
+    @Published private(set) var isPolishing = false
+    /// How the current recording is controlled, for the pill (a lock in hands-free mode).
+    @Published private(set) var recordingMode: RecordingMode = .holding
+
+    /// The AI cleanup model, chosen in Settings, and where it is.
+    @Published private(set) var cleanupModel: CleanupModel
+    @Published private(set) var cleanupStatus: CleanupStatus = .off
+
     /// Words Whisper gets wrong and what to type instead. Edited in Settings > Dictionary.
     let dictionary = CustomDictionary()
     /// The last 20 dictations, for Recent Dictations in the menu. Memory only.
@@ -45,6 +61,12 @@ final class DictationController: ObservableObject {
     private let hotkey = HotkeyMonitor()
     private let recorder = AudioRecorder()
     private let transcriber = Transcriber()
+    private let cleaner = LLMCleaner()
+    private var cleanupLoad: Task<Void, Never>?
+    /// The app you were in when you pressed the key, for its cleanup tone.
+    private var targetBundleID = ""
+    /// Ends a quick tap that was not followed by a second press (see `keyReleased`).
+    private var pendingLockTimer: Task<Void, Never>?
     private let pill = PillWindow()
     private let settingsWindow = SettingsWindow()
     private var recordingStart = Date()
@@ -55,12 +77,35 @@ final class DictationController: ObservableObject {
     /// invent text ("Thank you.") instead of being skipped as silence.
     private static let startSoundSamples = 2_400
 
+    /// How long after a quick tap a second press turns on hands-free mode.
+    private static let doubleTapWindow: Duration = .milliseconds(350)
+
+    enum RecordingMode {
+        /// Push-to-talk: recording while the key is held.
+        case holding
+        /// The key was tapped quickly; recording continues briefly in case a second tap follows.
+        case pendingLock
+        /// Hands-free: recording until the key is pressed again (or Esc).
+        case locked
+    }
+
     init() {
         let defaults = UserDefaults.standard
-        defaults.register(defaults: [SettingsKey.playSounds: true, SettingsKey.voiceCommands: true])
+        defaults.register(defaults: [
+            SettingsKey.playSounds: true,
+            SettingsKey.voiceCommands: true,
+            SettingsKey.aiCleanup: true,
+            SettingsKey.appStyles: true,
+            SettingsKey.handsFree: true,
+        ])
         pushToTalkKey = PushToTalkKey.with(id: defaults.string(forKey: SettingsKey.pushToTalkKey)) ?? .rightOption
         model = WhisperModel.with(id: defaults.string(forKey: SettingsKey.model)) ?? .default
+        cleanupModel = CleanupModel.with(id: defaults.string(forKey: SettingsKey.cleanupModel)) ?? .default
     }
+
+    var aiCleanupEnabled: Bool { UserDefaults.standard.bool(forKey: SettingsKey.aiCleanup) }
+    private var appStylesEnabled: Bool { UserDefaults.standard.bool(forKey: SettingsKey.appStyles) }
+    private var handsFreeEnabled: Bool { UserDefaults.standard.bool(forKey: SettingsKey.handsFree) }
 
     private var playsSounds: Bool { UserDefaults.standard.bool(forKey: SettingsKey.playSounds) }
     private var voiceCommandsEnabled: Bool { UserDefaults.standard.bool(forKey: SettingsKey.voiceCommands) }
@@ -105,8 +150,8 @@ final class DictationController: ObservableObject {
             }
 
             hotkey.key = pushToTalkKey
-            hotkey.onPress    = { [weak self] in self?.beginRecording() }
-            hotkey.onRelease  = { [weak self] in self?.endRecording() }
+            hotkey.onPress    = { [weak self] in self?.keyPressed() }
+            hotkey.onRelease  = { [weak self] in self?.keyReleased() }
             hotkey.onCancel   = { [weak self] in self?.cancelRecording(quietly: false) }
             hotkey.onOtherKey = { [weak self] in self?.cancelRecording(quietly: true) }
 
@@ -117,6 +162,8 @@ final class DictationController: ObservableObject {
             }
 
             state = .idle
+            // Only the first time: "Try again" must not start a second download.
+            if aiCleanupEnabled, cleanupLoad == nil { loadCleanupModel() }
         }
     }
 
@@ -171,6 +218,59 @@ final class DictationController: ObservableObject {
         }
     }
 
+    // MARK: AI cleanup
+
+    /// Turned on and off in Settings. Off frees the model's memory.
+    func setAICleanup(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: SettingsKey.aiCleanup)
+        if enabled {
+            loadCleanupModel()
+        } else {
+            cleanupLoad?.cancel()
+            cleanupLoad = nil
+            cleanupStatus = .off
+            Task { await cleaner.unload() }
+        }
+    }
+
+    func setCleanupModel(_ newModel: CleanupModel) {
+        guard newModel != cleanupModel else { return }
+        cleanupModel = newModel
+        UserDefaults.standard.set(newModel.id, forKey: SettingsKey.cleanupModel)
+        if aiCleanupEnabled { loadCleanupModel() }
+    }
+
+    /// Loads in the background. Dictation keeps working with the rule-based cleaner meanwhile.
+    func loadCleanupModel() {
+        let model = cleanupModel
+        cleanupLoad?.cancel()
+        cleanupStatus = .loading
+        cleanupLoad = Task {
+            do {
+                try await cleaner.load(model, onProgress: { status in
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated { self.showCleanupProgress(status, for: model) }
+                    }
+                })
+                guard !Task.isCancelled, model == cleanupModel else { return }
+                cleanupStatus = .ready
+            } catch {
+                guard !Task.isCancelled, model == cleanupModel else { return }
+                cleanupStatus = .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    private func showCleanupProgress(_ status: CleanupStatus, for model: CleanupModel) {
+        guard model == cleanupModel, aiCleanupEnabled, cleanupStatus != .ready else { return }
+        // Whole-percent steps only, so Settings does not redraw hundreds of times.
+        if case .downloading(let old) = cleanupStatus, case .downloading(let new) = status,
+           Int(old * 100) == Int(new * 100) {
+            return
+        }
+        if cleanupStatus != status { cleanupStatus = status }
+    }
+
     // MARK: Model loading
 
     private func loadModel(_ model: WhisperModel) async throws {
@@ -196,8 +296,50 @@ final class DictationController: ObservableObject {
 
     // MARK: Recording
 
+    /// A press of the push-to-talk key.
+    private func keyPressed() {
+        switch (state, recordingMode) {
+        case (.idle, _):
+            beginRecording()
+        case (.recording, .pendingLock):
+            // Second tap: hands-free. The recording that started with the first tap goes on.
+            pendingLockTimer?.cancel()
+            recordingMode = .locked
+            hotkey.watchesEscape = true
+            if playsSounds { DictationSound.lock.play() }
+        case (.recording, .locked):
+            finishRecording() // a press ends hands-free dictation
+        default:
+            break
+        }
+    }
+
+    /// A release of the push-to-talk key.
+    private func keyReleased() {
+        guard state == .recording, recordingMode == .holding else { return }
+
+        // A quick tap (shorter than 0.3 s) is not a dictation. It may be the first half
+        // of a double tap, so keep recording a moment and wait for a second press.
+        guard Date().timeIntervalSince(recordingStart) > 0.3 else {
+            guard handsFreeEnabled else {
+                discardRecording()
+                return
+            }
+            recordingMode = .pendingLock
+            pendingLockTimer = Task {
+                try? await Task.sleep(for: Self.doubleTapWindow)
+                guard !Task.isCancelled, state == .recording, recordingMode == .pendingLock else { return }
+                discardRecording()
+            }
+            return
+        }
+        finishRecording()
+    }
+
     private func beginRecording() {
         guard state == .idle else { return }
+        targetBundleID = AppStyles.frontmostBundleID
+        recordingMode = .holding
         levels.reset() // no leftover waveform from last time
         // Runs on the audio thread, so hop to the main actor.
         recorder.onLevel = { @Sendable [weak self] level in
@@ -219,31 +361,49 @@ final class DictationController: ObservableObject {
         pill.show(controller: self)
     }
 
-    private func endRecording() {
+    /// Stops the recorder without a sound: an accidental tap.
+    private func discardRecording() {
+        guard state == .recording else { return }
+        _ = recorder.stop()
+        endHandsFree()
+        state = .idle
+        pill.hide()
+    }
+
+    private func endHandsFree() {
+        pendingLockTimer?.cancel()
+        pendingLockTimer = nil
+        hotkey.watchesEscape = false
+        recordingMode = .holding
+    }
+
+    private func finishRecording() {
         guard state == .recording else { return }
         var samples = recorder.stop()
-
-        // Ignore accidental taps (shorter than 0.3 s), without a stop sound.
-        guard Date().timeIntervalSince(recordingStart) > 0.3 else {
-            state = .idle
-            pill.hide()
-            return
-        }
+        endHandsFree()
 
         if playsSounds {
             DictationSound.stop.play()
             samples = Array(samples.dropFirst(Self.startSoundSamples))
         }
         let useVoiceCommands = voiceCommandsEnabled
+        let useAI = aiCleanupEnabled && cleanupStatus == .ready
+        let style = appStylesEnabled ? AppStyles.style(for: targetBundleID) : AppStyles.neutral
 
+        isPolishing = false
         state = .transcribing
         Task {
             do {
                 let raw = try await transcriber.transcribe(samples)
                 // Order matters: the cleaner squashes line breaks, so voice commands come after
-                // it, and the dictionary comes last so its spelling wins ("iPhone", not "IPhone").
+                // it. The AI sees the line breaks and keeps them. The dictionary comes last so
+                // its spelling wins ("iPhone", not "IPhone").
                 var text = Cleaner.basic(raw)
                 if useVoiceCommands { text = VoiceCommands.apply(text) }
+                if useAI, !text.isEmpty {
+                    isPolishing = true
+                    text = await cleaner.clean(text, style: style)
+                }
                 text = dictionary.apply(to: text)
                 if !text.isEmpty {
                     TextInserter.insert(text)
@@ -253,6 +413,7 @@ final class DictationController: ObservableObject {
                 // Keep the app usable: report the problem and go back to idle.
                 lastError = "Transcription failed: \(error.localizedDescription)"
             }
+            isPolishing = false
             state = .idle
             pill.hide()
         }
@@ -263,6 +424,7 @@ final class DictationController: ObservableObject {
     private func cancelRecording(quietly: Bool) {
         guard state == .recording else { return }
         _ = recorder.stop()
+        endHandsFree()
         state = .idle
         pill.hide()
         if !quietly, playsSounds { DictationSound.cancel.play() }

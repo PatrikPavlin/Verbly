@@ -37,7 +37,8 @@ struct PushToTalkKey: Equatable {
 ///   in does not also get it. (Changing events needs the Accessibility permission.)
 /// - Any other key means the modifier was part of a shortcut (Option+arrow, Option+e for
 ///   an accent), so the dictation is dropped quietly and the key goes to the app as usual.
-/// Murmur never sees your typing while the key is up.
+/// Murmur never sees your typing while the key is up, except for Esc in hands-free mode
+/// (`watchesEscape`), where other keys still go straight to the app.
 final class HotkeyMonitor {
     var onPress: (() -> Void)?
     var onRelease: (() -> Void)?
@@ -50,8 +51,13 @@ final class HotkeyMonitor {
     var key: PushToTalkKey = .rightOption {
         didSet {
             isDown = false
-            stopKeyTap()
+            updateKeyTap()
         }
+    }
+
+    /// Hands-free mode: Esc cancels even though the key is up. Other keys are not touched.
+    var watchesEscape = false {
+        didSet { updateKeyTap() }
     }
 
     private var tap: CFMachPort?
@@ -75,6 +81,7 @@ final class HotkeyMonitor {
     }
 
     func stop() {
+        watchesEscape = false
         stopKeyTap()
         remove(tap, source)
         tap = nil
@@ -143,6 +150,11 @@ final class HotkeyMonitor {
         keySource = addToMainRunLoop(tap)
     }
 
+    /// The key tap runs while the key is held or while Esc is watched in hands-free mode.
+    private func updateKeyTap() {
+        if isDown || watchesEscape { startKeyTap() } else { stopKeyTap() }
+    }
+
     private func stopKeyTap() {
         remove(keyTap, keySource)
         keyTap = nil
@@ -157,18 +169,18 @@ final class HotkeyMonitor {
 
         if down && !isDown {
             isDown = true
-            startKeyTap()
+            updateKeyTap()
             DispatchQueue.main.async { self.onPress?() }
         } else if !down && isDown {
             isDown = false
-            stopKeyTap()
+            updateKeyTap()
             DispatchQueue.main.async { self.onRelease?() }
         }
     }
 
     /// Returns nil to keep the event from the app (only Esc), or the event to pass it on.
     private func handleKey(_ type: CGEventType, _ event: CGEvent) -> Unmanaged<CGEvent>? {
-        guard isDown else { return Unmanaged.passUnretained(event) }
+        guard isDown || watchesEscape else { return Unmanaged.passUnretained(event) }
 
         if event.getIntegerValueField(.keyboardEventKeycode) == Self.escapeKeyCode {
             if type == .keyDown, event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
@@ -177,7 +189,9 @@ final class HotkeyMonitor {
             return nil
         }
 
-        if type == .keyDown {
+        // Typing during hands-free dictation is fine; only a key pressed together with the
+        // held push-to-talk key is a shortcut.
+        if type == .keyDown, isDown {
             DispatchQueue.main.async { self.onOtherKey?() }
         }
         return Unmanaged.passUnretained(event)

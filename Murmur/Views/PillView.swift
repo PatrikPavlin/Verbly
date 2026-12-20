@@ -1,25 +1,94 @@
 import SwiftUI
 
-/// The floating pill: a live waveform while recording, a spinner while transcribing.
+/// The floating pill. Small and dark, like a Dynamic Island at the bottom of the screen:
+/// a live waveform while recording (with a lock in hands-free mode), then soft pulsing
+/// dots while Murmur transcribes and polishes the text.
 struct PillView: View {
     @ObservedObject var controller: DictationController
     @ObservedObject var levels: AudioLevels
+    @ObservedObject var presence: PillPresence
 
     var body: some View {
-        HStack(spacing: 10) {
-            switch controller.state {
-            case .recording:
+        content
+            .padding(.horizontal, 14)
+            .frame(height: 36)
+            .background(
+                Capsule()
+                    .fill(Color.black.opacity(0.88))
+                    .overlay(Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 0.5))
+                    .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
+            )
+            .environment(\.colorScheme, .dark) // white content on the dark capsule, in light mode too
+            .animation(.spring(response: 0.35, dampingFraction: 0.8), value: phase)
+            .scaleEffect(presence.visible ? 1 : 0.6, anchor: .bottom)
+            .opacity(presence.visible ? 1 : 0)
+            .offset(y: presence.visible ? 0 : 10)
+            .animation(.spring(response: 0.3, dampingFraction: 0.75), value: presence.visible)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// What the pill shows. Changes are animated.
+    private enum Phase: Equatable {
+        case listening(locked: Bool), transcribing, polishing, none
+    }
+
+    private var phase: Phase {
+        switch controller.state {
+        case .recording:    return .listening(locked: controller.recordingMode == .locked)
+        case .transcribing: return controller.isPolishing ? .polishing : .transcribing
+        default:            return .none
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch phase {
+        case .listening(let locked):
+            HStack(spacing: 8) {
+                if locked {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .transition(.scale.combined(with: .opacity))
+                }
                 WaveformView(levels: levels.values)
-            case .transcribing:
-                ProgressView().controlSize(.small)
-                Text("Transcribing").font(.system(size: 13, weight: .medium))
-            default:
-                EmptyView()
+            }
+            .transition(.opacity)
+        case .transcribing:
+            PulsingDots()
+                .frame(width: 60)
+                .transition(.opacity)
+        case .polishing:
+            HStack(spacing: 6) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .symbolEffect(.pulse)
+                PulsingDots()
+            }
+            .frame(width: 60)
+            .transition(.opacity)
+        case .none:
+            Color.clear.frame(width: 60, height: 1)
+        }
+    }
+}
+
+/// Three dots that fade in and out one after another.
+struct PulsingDots: View {
+    var body: some View {
+        TimelineView(.animation) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 5) {
+                ForEach(0..<3) { i in
+                    let wave = (sin(t * 6 - Double(i) * 0.9) + 1) / 2 // 0...1
+                    Circle()
+                        .fill(.white)
+                        .frame(width: 5, height: 5)
+                        .opacity(0.3 + 0.7 * wave)
+                        .scaleEffect(0.8 + 0.25 * wave)
+                }
             }
         }
-        .padding(.horizontal, 18)
-        .frame(width: 200, height: 48)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(.white.opacity(0.18), lineWidth: 1))
     }
 }

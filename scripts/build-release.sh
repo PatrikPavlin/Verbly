@@ -53,6 +53,13 @@ EOF
     fi
 fi
 
+# MLX (AI cleanup) compiles Metal shaders. Since Xcode 26 the Metal Toolchain is a
+# separate download; get it once if it is missing.
+if ! xcodebuild -showComponent MetalToolchain 2>/dev/null | grep -qi "status: installed"; then
+    echo "==> Downloading the Metal Toolchain (one time, about 700 MB)"
+    xcodebuild -downloadComponent MetalToolchain
+fi
+
 echo "==> Generating Murmur.xcodeproj"
 xcodegen generate --quiet
 

@@ -11,6 +11,16 @@ packages:
   argmax-oss-swift:        # WhisperKit lives in this package
     url: https://github.com/argmaxinc/argmax-oss-swift
     from: 1.2.0
+  # AI cleanup (tutorial section 14). mlx-swift-lm needs Xcode 26 and its Metal Toolchain.
+  mlx-swift-lm:
+    url: https://github.com/ml-explore/mlx-swift-lm
+    minorVersion: 3.33.0   # up to next minor, as its README recommends
+  swift-huggingface:       # downloads the model from Hugging Face
+    url: https://github.com/huggingface/swift-huggingface
+    from: 1.0.0
+  swift-transformers:      # the model's tokenizer
+    url: https://github.com/huggingface/swift-transformers
+    from: 1.4.0
 
 targets:
   Murmur:
@@ -22,6 +32,16 @@ targets:
     dependencies:
       - package: argmax-oss-swift
         product: WhisperKit
+      - package: mlx-swift-lm
+        product: MLXLLM
+      - package: mlx-swift-lm
+        product: MLXLMCommon
+      - package: mlx-swift-lm
+        product: MLXHuggingFace
+      - package: swift-huggingface
+        product: HuggingFace
+      - package: swift-transformers
+        product: Tokenizers
     # Signing team lives in Configs/Local.xcconfig (not committed).
     configFiles:
       Debug: Configs/Base.xcconfig
@@ -32,6 +52,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.patrikpavlin.murmur
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon   # Murmur/Assets.xcassets
         INFOPLIST_FILE: Murmur/Info.plist          # LSUIElement + microphone text
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_ENTITLEMENTS: Murmur/Murmur.entitlements   # no App Sandbox, Audio Input

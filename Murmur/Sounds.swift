@@ -1,15 +1,16 @@
 import AppKit
 
-/// Short, quiet macOS system sounds for start, stop and cancel. Turned on and off in Settings.
+/// Short, quiet macOS system sounds for start, stop, cancel and hands-free lock. Turned on and off in Settings.
 @MainActor
 enum DictationSound {
-    case start, stop, cancel
+    case start, stop, cancel, lock
 
     private var name: NSSound.Name {
         switch self {
         case .start:  return "Tink"
         case .stop:   return "Pop"
         case .cancel: return "Funk"
+        case .lock:   return "Morse"
         }
     }
 
