@@ -1,6 +1,31 @@
 import Foundation
 import WhisperKit
 
+/// A Whisper model the user can pick in Settings. `id` is the WhisperKit model name.
+/// Murmur is English only: the language is forced to English, so the multilingual
+/// large models work too (there is no English-only large model).
+struct WhisperModel: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let detail: String
+
+    static let base = WhisperModel(id: "base.en", title: "Base (English)",
+                                   detail: "Small download and fast, but makes more mistakes.")
+    static let small = WhisperModel(id: "small.en", title: "Small (English)",
+                                    detail: "Good balance of speed and accuracy.")
+    static let large = WhisperModel(id: "large-v3-v20240930_626MB", title: "Large v3 (626 MB)",
+                                    detail: "Most accurate for its size. Recommended.")
+    static let largeTurbo = WhisperModel(id: "large-v3-v20240930_turbo", title: "Large v3 Turbo",
+                                         detail: "Fastest large model, for Macs with 16 GB of memory or more.")
+
+    static let all: [WhisperModel] = [.base, .small, .large, .largeTurbo]
+    static let `default` = WhisperModel.base
+
+    static func with(id: String?) -> WhisperModel? {
+        all.first { $0.id == id }
+    }
+}
+
 /// Turns 16 kHz mono samples into text with WhisperKit (Whisper on Core ML, fully on-device).
 actor Transcriber {
     enum TranscriberError: LocalizedError {
@@ -8,31 +33,30 @@ actor Transcriber {
         var errorDescription: String? { "The speech model is not loaded yet." }
     }
 
-    /// "base.en" while developing (small, quick download, English only).
-    /// Switch to "large-v3-v20240930_626MB" for release (best accuracy for the size).
-    /// Murmur transcribes English only, so any model works: the language is forced to English.
-    let modelName: String
-
     private var pipe: WhisperKit?
+    private var loadedModel: String?
 
-    init(modelName: String = "base.en") {
-        self.modelName = modelName
-    }
-
-    /// First launch downloads the model from Hugging Face and compiles it for the
-    /// Neural Engine. This can take minutes once, then it is fast.
-    func load() async throws {
-        guard pipe == nil else { return } // already loaded: "Try again" must not reload it
+    /// Loads a model by its WhisperKit name, for example "base.en".
+    ///
+    /// The first time a model is used it is downloaded from Hugging Face and compiled for
+    /// the Neural Engine. This can take minutes once, then it is fast.
+    /// Does nothing if that model is already loaded. If loading fails, the model that was
+    /// loaded before stays in use.
+    func load(model: String) async throws {
+        if pipe != nil, loadedModel == model { return }
 
         // WhisperKit's default model folder is ~/Documents/huggingface, which makes macOS
         // ask for Documents access. Keep models in Application Support instead.
         let folder = try Self.modelsFolder()
-        let kit = try await WhisperKit(WhisperKitConfig(model: modelName, downloadBase: folder))
+        let kit = try await WhisperKit(WhisperKitConfig(model: model, downloadBase: folder))
 
         // Warm-up: the first real transcription is slow without this.
         _ = try? await kit.transcribe(audioArray: [Float](repeating: 0, count: 16_000),
                                       decodeOptions: decodeOptions)
+
+        // Swap only now, so dictation keeps working with the old model until the new one is ready.
         pipe = kit
+        loadedModel = model
     }
 
     func transcribe(_ samples: [Float]) async throws -> String {

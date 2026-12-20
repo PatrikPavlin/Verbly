@@ -7,15 +7,23 @@ import CoreGraphics
 /// Right Option is tracked on its own even while Left Option is also held.
 /// The Fn/Globe key has no such bit, so it uses the normal `.maskSecondaryFn`.
 struct PushToTalkKey: Equatable {
+    /// Stable name used to save the choice in UserDefaults.
+    let id: String
     let name: String
     let keyCode: Int64
     let flag: CGEventFlags
 
-    static let rightOption  = PushToTalkKey(name: "Right Option",  keyCode: 61, flag: CGEventFlags(rawValue: 0x0000_0040)) // NX_DEVICERALTKEYMASK
-    static let rightCommand = PushToTalkKey(name: "Right Command", keyCode: 54, flag: CGEventFlags(rawValue: 0x0000_0010)) // NX_DEVICERCMDKEYMASK
-    static let rightControl = PushToTalkKey(name: "Right Control", keyCode: 62, flag: CGEventFlags(rawValue: 0x0000_2000)) // NX_DEVICERCTLKEYMASK
+    static let rightOption  = PushToTalkKey(id: "rightOption",  name: "Right Option",  keyCode: 61, flag: CGEventFlags(rawValue: 0x0000_0040)) // NX_DEVICERALTKEYMASK
+    static let rightCommand = PushToTalkKey(id: "rightCommand", name: "Right Command", keyCode: 54, flag: CGEventFlags(rawValue: 0x0000_0010)) // NX_DEVICERCMDKEYMASK
+    static let rightControl = PushToTalkKey(id: "rightControl", name: "Right Control", keyCode: 62, flag: CGEventFlags(rawValue: 0x0000_2000)) // NX_DEVICERCTLKEYMASK
     /// To use Fn: System Settings > Keyboard > "Press 🌐 key to" > Do Nothing.
-    static let fn           = PushToTalkKey(name: "Fn",            keyCode: 63, flag: .maskSecondaryFn)
+    static let fn           = PushToTalkKey(id: "fn",           name: "Fn",            keyCode: 63, flag: .maskSecondaryFn)
+
+    static let all: [PushToTalkKey] = [.rightOption, .rightCommand, .rightControl, .fn]
+
+    static func with(id: String?) -> PushToTalkKey? {
+        all.first { $0.id == id }
+    }
 }
 
 /// Watches one modifier key system-wide and reports press and release.
@@ -27,7 +35,10 @@ final class HotkeyMonitor {
     var onPress: (() -> Void)?
     var onRelease: (() -> Void)?
 
-    var key: PushToTalkKey = .rightOption
+    /// Can be changed while the tap is running; the next key event uses the new key.
+    var key: PushToTalkKey = .rightOption {
+        didSet { isDown = false }
+    }
 
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?

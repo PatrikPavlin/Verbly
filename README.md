@@ -59,15 +59,22 @@ The first build takes a few minutes while Xcode compiles WhisperKit.
 
 Murmur puts the text on the clipboard, presses Cmd+V, then puts your previous clipboard back.
 
-## Changing settings (in code for now)
+## Settings
 
-| What | Where |
+Open the menu bar icon > **Settings...**
+
+| Setting | Options |
 |---|---|
-| Whisper model | `DictationController.swift`: `Transcriber(modelName: "base.en")`. Use `"small.en"` for better accuracy on older chips, `"large-v3-v20240930_626MB"` for the best accuracy, or `"large-v3-v20240930_turbo"` for speed on Macs with 16 GB+ RAM. |
-| Language | English only. `Transcriber.swift` forces `language: "en"`, so even the multilingual large models output English. |
-| Push-to-talk key | `DictationController.swift`: `pushToTalkKey` = `.rightOption`, `.rightCommand`, `.rightControl` or `.fn`. |
+| Push-to-talk key | Right Option (default), Right Command, Right Control or Fn. Takes effect right away. |
+| Speech model | Base (default, fast), Small, Large v3 (most accurate, recommended) or Large v3 Turbo (fastest large model, 16 GB+ memory). A new model is downloaded the first time you pick it; the old one keeps working until it is ready. |
+| Launch at login | Starts Murmur when you log in. If macOS asks, approve it in System Settings > General > Login Items. |
+
+Murmur is English only: the language is forced to English, so even the multilingual large models output English.
 
 To use Fn/Globe, also set System Settings > Keyboard > "Press 🌐 key to" > **Do Nothing**.
+
+Launch at login remembers where the app is. A build run from Xcode lives in a temporary build folder,
+so for daily use copy `Murmur.app` to `/Applications` (Product > Show Build Folder in Finder) and turn the setting on from that copy.
 
 ## Troubleshooting
 
@@ -102,7 +109,7 @@ Hold key ──► Record mic ──► Release key ──► Whisper (on-device
 | `Transcriber.swift` | Audio to text with WhisperKit |
 | `Cleaner.swift` | Removes tags like `[BLANK_AUDIO]` and filler words, fixes spacing and capitalization |
 | `TextInserter.swift` | Clipboard + Cmd+V, then restores your clipboard |
-| `PillWindow.swift`, `Views/` | Menu, floating pill and waveform |
+| `PillWindow.swift`, `SettingsWindow.swift`, `Views/` | Menu, settings, floating pill and waveform |
 
 Project settings (no App Sandbox, Hardened Runtime with Audio Input, `LSUIElement`, Swift 5 language mode)
 live in `project.yml`, `Murmur/Info.plist` and `Murmur/Murmur.entitlements`.

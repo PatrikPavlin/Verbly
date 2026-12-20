@@ -15,7 +15,7 @@ struct MenuView: View {
             Text("After granting Input Monitoring, quit and reopen Murmur.")
             Button("Try again")                       { controller.start() }
         case .loadingModel:
-            Text("Preparing model... (first launch can take a few minutes)")
+            Text("Preparing \(controller.model.title)... (first time can take a few minutes)")
         case .error(let message):
             Text(message)
             Button("Try again") { controller.start() }
@@ -32,6 +32,8 @@ struct MenuView: View {
         }
 
         Divider()
+        Button("Settings...") { controller.openSettings() }
+            .keyboardShortcut(",")
         Button("Quit Murmur") { NSApplication.shared.terminate(nil) }
             .keyboardShortcut("q")
     }

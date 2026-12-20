@@ -18,8 +18,10 @@ final class DictationController: ObservableObject {
     /// A problem with one dictation (mic or transcription). Shown in the menu; the app stays usable.
     @Published private(set) var lastError: String?
 
-    /// The push-to-talk key. Right Option by default.
-    let pushToTalkKey: PushToTalkKey = .rightOption
+    /// The push-to-talk key, chosen in Settings. Right Option by default.
+    @Published private(set) var pushToTalkKey: PushToTalkKey
+    /// The Whisper model, chosen in Settings. Base (English) by default.
+    @Published private(set) var model: WhisperModel
 
     /// Live mic loudness for the waveform. A separate object, so 20 level updates per
     /// second redraw only the pill and not the whole menu bar menu.
@@ -27,10 +29,23 @@ final class DictationController: ObservableObject {
 
     private let hotkey = HotkeyMonitor()
     private let recorder = AudioRecorder()
-    private let transcriber = Transcriber(modelName: "base.en") // "large-v3-v20240930_626MB" for release
+    private let transcriber = Transcriber()
     private let pill = PillWindow()
+    private let settingsWindow = SettingsWindow()
     private var recordingStart = Date()
     private var isStarting = false
+
+    /// UserDefaults keys for the saved settings.
+    private enum Keys {
+        static let pushToTalkKey = "pushToTalkKey"
+        static let model = "model"
+    }
+
+    init() {
+        let defaults = UserDefaults.standard
+        pushToTalkKey = PushToTalkKey.with(id: defaults.string(forKey: Keys.pushToTalkKey)) ?? .rightOption
+        model = WhisperModel.with(id: defaults.string(forKey: Keys.model)) ?? .default
+    }
 
     var menuIcon: String {
         switch state {
@@ -65,7 +80,7 @@ final class DictationController: ObservableObject {
 
             state = .loadingModel
             do {
-                try await transcriber.load() // does nothing if the model is already loaded
+                try await transcriber.load(model: model.id) // does nothing if it is already loaded
             } catch {
                 state = .error("Model failed to load: \(error.localizedDescription)")
                 return
@@ -82,6 +97,57 @@ final class DictationController: ObservableObject {
             }
 
             state = .idle
+        }
+    }
+
+    // MARK: Settings
+
+    func openSettings() {
+        settingsWindow.show(controller: self)
+    }
+
+    /// Takes effect right away: the next key press uses the new key.
+    func setPushToTalkKey(_ key: PushToTalkKey) {
+        guard key != pushToTalkKey, state != .recording else { return }
+        pushToTalkKey = key
+        hotkey.key = key
+        UserDefaults.standard.set(key.id, forKey: Keys.pushToTalkKey)
+    }
+
+    /// The model can change only while nothing else is happening.
+    var canChangeModel: Bool {
+        switch state {
+        case .idle, .needsPermissions, .error: return !isStarting
+        case .loadingModel, .recording, .transcribing: return false
+        }
+    }
+
+    /// Saves the choice and loads the new model. The old model keeps working until the
+    /// new one is ready; if the new one fails to load, the old one stays selected.
+    func setModel(_ newModel: WhisperModel) {
+        guard newModel != model, canChangeModel else { return }
+        let previous = model
+        model = newModel
+        UserDefaults.standard.set(newModel.id, forKey: Keys.model)
+
+        switch state {
+        case .idle:
+            state = .loadingModel
+            Task {
+                do {
+                    try await transcriber.load(model: newModel.id)
+                    lastError = nil
+                } catch {
+                    lastError = "Could not load \(newModel.title): \(error.localizedDescription)"
+                    model = previous
+                    UserDefaults.standard.set(previous.id, forKey: Keys.model)
+                }
+                state = .idle
+            }
+        case .error:
+            start() // the last model failed to load; try again with the new one
+        default:
+            break // needsPermissions: start() loads the new model once permissions are granted
         }
     }
 
