@@ -38,13 +38,13 @@ If the build fails, open the failed run in **Actions** and copy the red error li
 scripts/build-release.sh
 ```
 
-The files are in `build/release/`.
+The files are in `build/release/`. Then on GitHub: **Releases > Draft a new release**,
+create the tag (for example `v0.1.0`), paste the text of `.github/release-notes.md`,
+attach the three files from `build/release/` and press **Publish release**.
 
 The script uses Xcode from `/Applications` even when Terminal's tools point at the
 Command Line Tools ("tool 'xcodebuild' requires Xcode"). To fix that for good:
-`sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`. Then on GitHub: **Releases > Draft a new release**,
-create the tag (for example `v0.1.0`), paste the text of `.github/release-notes.md`,
-attach the three files from `build/release/` and press **Publish release**.
+`sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`.
 
 ## Test it like a new user
 
