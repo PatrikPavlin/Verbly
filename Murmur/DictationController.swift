@@ -1,6 +1,14 @@
 import AppKit
 import SwiftUI
 
+/// UserDefaults keys for the saved settings. Settings reads some of them with @AppStorage.
+enum SettingsKey {
+    static let pushToTalkKey = "pushToTalkKey"
+    static let model = "model"
+    static let playSounds = "playSounds"       // on by default
+    static let voiceCommands = "voiceCommands" // on by default
+}
+
 /// The state machine that wires everything together:
 ///
 ///     loadingModel → idle ⇄ recording → transcribing → idle
@@ -27,6 +35,8 @@ final class DictationController: ObservableObject {
 
     /// Words Whisper gets wrong and what to type instead. Edited in Settings > Dictionary.
     let dictionary = CustomDictionary()
+    /// The last 20 dictations, for Recent Dictations in the menu. Memory only.
+    @Published private(set) var history = DictationHistory()
 
     /// Live mic loudness for the waveform. A separate object, so 20 level updates per
     /// second redraw only the pill and not the whole menu bar menu.
@@ -40,17 +50,20 @@ final class DictationController: ObservableObject {
     private var recordingStart = Date()
     private var isStarting = false
 
-    /// UserDefaults keys for the saved settings.
-    private enum Keys {
-        static let pushToTalkKey = "pushToTalkKey"
-        static let model = "model"
-    }
+    /// The start sound is short, but the mic can pick it up from the speakers. Its 0.15 s
+    /// (16 kHz) are dropped from the recording, or a near-silent press could make Whisper
+    /// invent text ("Thank you.") instead of being skipped as silence.
+    private static let startSoundSamples = 2_400
 
     init() {
         let defaults = UserDefaults.standard
-        pushToTalkKey = PushToTalkKey.with(id: defaults.string(forKey: Keys.pushToTalkKey)) ?? .rightOption
-        model = WhisperModel.with(id: defaults.string(forKey: Keys.model)) ?? .default
+        defaults.register(defaults: [SettingsKey.playSounds: true, SettingsKey.voiceCommands: true])
+        pushToTalkKey = PushToTalkKey.with(id: defaults.string(forKey: SettingsKey.pushToTalkKey)) ?? .rightOption
+        model = WhisperModel.with(id: defaults.string(forKey: SettingsKey.model)) ?? .default
     }
+
+    private var playsSounds: Bool { UserDefaults.standard.bool(forKey: SettingsKey.playSounds) }
+    private var voiceCommandsEnabled: Bool { UserDefaults.standard.bool(forKey: SettingsKey.voiceCommands) }
 
     var menuIcon: String {
         switch state {
@@ -92,8 +105,10 @@ final class DictationController: ObservableObject {
             }
 
             hotkey.key = pushToTalkKey
-            hotkey.onPress   = { [weak self] in self?.beginRecording() }
-            hotkey.onRelease = { [weak self] in self?.endRecording() }
+            hotkey.onPress    = { [weak self] in self?.beginRecording() }
+            hotkey.onRelease  = { [weak self] in self?.endRecording() }
+            hotkey.onCancel   = { [weak self] in self?.cancelRecording(quietly: false) }
+            hotkey.onOtherKey = { [weak self] in self?.cancelRecording(quietly: true) }
 
             // If this fails right after granting Input Monitoring, quit and reopen the app once.
             guard hotkey.start() else {
@@ -116,7 +131,7 @@ final class DictationController: ObservableObject {
         guard key != pushToTalkKey, state != .recording else { return }
         pushToTalkKey = key
         hotkey.key = key
-        UserDefaults.standard.set(key.id, forKey: Keys.pushToTalkKey)
+        UserDefaults.standard.set(key.id, forKey: SettingsKey.pushToTalkKey)
     }
 
     /// The model can change only while nothing else is happening.
@@ -133,7 +148,7 @@ final class DictationController: ObservableObject {
         guard newModel != model, canChangeModel else { return }
         let previous = model
         model = newModel
-        UserDefaults.standard.set(newModel.id, forKey: Keys.model)
+        UserDefaults.standard.set(newModel.id, forKey: SettingsKey.model)
 
         switch state {
         case .idle:
@@ -145,7 +160,7 @@ final class DictationController: ObservableObject {
                 } catch {
                     lastError = "Could not load \(newModel.title): \(error.localizedDescription)"
                     model = previous
-                    UserDefaults.standard.set(previous.id, forKey: Keys.model)
+                    UserDefaults.standard.set(previous.id, forKey: SettingsKey.model)
                 }
                 state = .idle
             }
@@ -197,6 +212,7 @@ final class DictationController: ObservableObject {
             lastError = "Microphone error: \(error.localizedDescription)"
             return
         }
+        if playsSounds { DictationSound.start.play() }
         lastError = nil
         recordingStart = Date()
         state = .recording
@@ -205,22 +221,34 @@ final class DictationController: ObservableObject {
 
     private func endRecording() {
         guard state == .recording else { return }
-        let samples = recorder.stop()
+        var samples = recorder.stop()
 
-        // Ignore accidental taps (shorter than 0.3 s).
+        // Ignore accidental taps (shorter than 0.3 s), without a stop sound.
         guard Date().timeIntervalSince(recordingStart) > 0.3 else {
             state = .idle
             pill.hide()
             return
         }
 
+        if playsSounds {
+            DictationSound.stop.play()
+            samples = Array(samples.dropFirst(Self.startSoundSamples))
+        }
+        let useVoiceCommands = voiceCommandsEnabled
+
         state = .transcribing
         Task {
             do {
-                let raw  = try await transcriber.transcribe(samples)
-                // Dictionary after the cleaner, so its spelling wins ("iphone" -> "iPhone", not "IPhone").
-                let text = dictionary.apply(to: Cleaner.basic(raw))
-                if !text.isEmpty { TextInserter.insert(text) }
+                let raw = try await transcriber.transcribe(samples)
+                // Order matters: the cleaner squashes line breaks, so voice commands come after
+                // it, and the dictionary comes last so its spelling wins ("iPhone", not "IPhone").
+                var text = Cleaner.basic(raw)
+                if useVoiceCommands { text = VoiceCommands.apply(text) }
+                text = dictionary.apply(to: text)
+                if !text.isEmpty {
+                    TextInserter.insert(text)
+                    history.add(text)
+                }
             } catch {
                 // Keep the app usable: report the problem and go back to idle.
                 lastError = "Transcription failed: \(error.localizedDescription)"
@@ -228,6 +256,29 @@ final class DictationController: ObservableObject {
             state = .idle
             pill.hide()
         }
+    }
+
+    /// Esc while holding the key (with the cancel sound), or another key pressed while
+    /// holding it, which means it was a shortcut like Option+arrow (quietly).
+    private func cancelRecording(quietly: Bool) {
+        guard state == .recording else { return }
+        _ = recorder.stop()
+        state = .idle
+        pill.hide()
+        if !quietly, playsSounds { DictationSound.cancel.play() }
+    }
+
+    // MARK: History
+
+    /// Puts an earlier dictation on the clipboard, to paste it with Cmd+V.
+    func copyToClipboard(_ dictation: Dictation) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(dictation.text, forType: .string)
+    }
+
+    func clearHistory() {
+        history.clear()
     }
 }
 

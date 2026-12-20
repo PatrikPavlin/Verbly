@@ -10,6 +10,9 @@ struct SettingsView: View {
     @State private var loginItemStatus: SMAppService.Status = .notRegistered
     @State private var loginItemError: String?
 
+    @AppStorage(SettingsKey.playSounds) private var playSounds = true
+    @AppStorage(SettingsKey.voiceCommands) private var voiceCommands = true
+
     var body: some View {
         TabView {
             general
@@ -17,7 +20,7 @@ struct SettingsView: View {
             DictionarySettingsView(dictionary: controller.dictionary)
                 .tabItem { Label("Dictionary", systemImage: "character.book.closed") }
         }
-        .frame(width: 480, height: 460)
+        .frame(width: 480, height: 560)
     }
 
     private var general: some View {
@@ -35,6 +38,17 @@ struct SettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+
+                Text("Press Esc while holding the key to cancel. Pressing any other key (a shortcut such as Option+arrow) cancels quietly.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Toggle("Play sounds", isOn: $playSounds)
+
+                Toggle("Voice commands", isOn: $voiceCommands)
+                Text("Say \"new line\" or \"new paragraph\". Turn off if you need to type those words.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section("Speech model") {
