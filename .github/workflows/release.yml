@@ -1,0 +1,72 @@
+name: Release
+
+# Builds Murmur-<version>.dmg and .zip on a GitHub Mac with scripts/build-release.sh.
+#
+# - Push a tag such as v0.1.0: builds, then creates a DRAFT release with the files attached.
+#   Check it on GitHub (Releases), then press "Publish release".
+# - Run it by hand (Actions > Release > Run workflow): builds only. The files are kept
+#   as a downloadable artifact on the run's page, and no release is made.
+#
+# Only runs for tags and by hand, not on every push: Mac build minutes are limited on
+# private repositories. See RELEASING.md.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write # to create the release
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  build:
+    runs-on: macos-15 # Apple Silicon, Xcode 16.4 by default
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      # WhisperKit's source code, so later builds do not download it again.
+      - name: Cache Swift packages
+        uses: actions/cache@v4
+        with:
+          path: build/DerivedData/SourcePackages
+          key: spm-${{ runner.os }}-${{ hashFiles('project.yml') }}
+          restore-keys: spm-${{ runner.os }}-
+
+      - name: Build and pack
+        run: scripts/build-release.sh
+
+      - name: Check that the tag matches the app version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          expected="build/release/Murmur-${GITHUB_REF_NAME#v}.dmg"
+          if [ ! -f "$expected" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match MARKETING_VERSION in project.yml (built: $(ls build/release))"
+            exit 1
+          fi
+
+      - name: Keep the files on this run's page
+        uses: actions/upload-artifact@v4
+        with:
+          name: Murmur
+          path: build/release/
+          if-no-files-found: error
+
+      - name: Create a draft release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" build/release/* \
+            --draft \
+            --title "Murmur $GITHUB_REF_NAME" \
+            --notes-file .github/release-notes.md

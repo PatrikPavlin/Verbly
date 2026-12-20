@@ -8,14 +8,36 @@ Everything runs on your Mac with [WhisperKit](https://github.com/argmaxinc/argma
 
 > Status: MVP (hotkey, recording, on-device Whisper, paste, menu bar, floating pill, settings, custom dictionary).
 
-## Requirements
+## Install
+
+Needs an Apple Silicon Mac (M1 or newer) with macOS 14 (Sonoma) or newer.
+
+1. Download the latest **Murmur-x.y.z.dmg** from [Releases](https://github.com/PatrikPavlin/Murmur/releases),
+   open it and drag **Murmur** into **Applications**.
+2. Open Murmur. macOS says it cannot check it for malware and does not open it. This is expected:
+   Murmur is free and not notarized by Apple, which needs a paid developer account.
+3. Open **System Settings > Privacy & Security**, scroll down and click **Open Anyway** next to Murmur.
+   You only do this once.
+
+Or run this in Terminal instead of steps 2 and 3:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Murmur.app
+```
+
+Then continue with [First launch](#first-launch).
+
+**Updating:** replace the app in Applications. If the hotkey or pasting stops working after an update,
+remove Murmur from Accessibility and Input Monitoring (minus button) and add it again.
+
+## Build from source
+
+You need:
 
 - Apple Silicon Mac (M1 or newer)
 - macOS 14 (Sonoma) or newer
 - Xcode 16 or newer
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`
-
-## Build and run
 
 ```bash
 git clone https://github.com/PatrikPavlin/Murmur.git
@@ -119,6 +141,11 @@ Hold key ──► Record mic ──► Release key ──► Whisper (on-device
 Project settings (no App Sandbox, Hardened Runtime with Audio Input, `LSUIElement`, Swift 5 language mode)
 live in `project.yml`, `Murmur/Info.plist` and `Murmur/Murmur.entitlements`.
 Murmur cannot be sandboxed (it watches a global key and pastes into other apps), so it is distributed outside the Mac App Store.
+
+## Releasing
+
+See [RELEASING.md](RELEASING.md): `scripts/build-release.sh` builds the `.dmg`, and pushing a tag
+such as `v0.1.0` makes GitHub build it and create a draft release.
 
 ## License
 

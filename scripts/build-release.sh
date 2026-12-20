@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# Builds a release copy of Murmur and packs it for GitHub Releases.
+#
+#   scripts/build-release.sh
+#
+# Output in build/release/:
+#   Murmur-<version>.dmg   for people (open it, drag Murmur to Applications)
+#   Murmur-<version>.zip   the same app, for Homebrew or auto-updates later
+#   SHA256SUMS.txt         checksums of both
+#
+# The app is ad-hoc signed ("Sign to Run Locally"). That is free and needs no Apple
+# Developer account, but it is not notarized, so macOS asks each user to approve it once:
+# System Settings > Privacy & Security > Open Anyway. See RELEASING.md.
+#
+# The version comes from MARKETING_VERSION in project.yml.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+ROOT="$(pwd)"
+BUILD="$ROOT/build"
+DERIVED="$BUILD/DerivedData"
+OUT="$BUILD/release"
+APP="$DERIVED/Build/Products/Release/Murmur.app"
+
+if ! command -v xcodegen >/dev/null; then
+    echo "error: xcodegen not found. Install it with: brew install xcodegen" >&2
+    exit 1
+fi
+
+echo "==> Generating Murmur.xcodeproj"
+xcodegen generate --quiet
+
+echo "==> Building Murmur (Release, Apple Silicon). The first build takes a few minutes."
+rm -rf "$OUT" "$APP"
+mkdir -p "$OUT"
+# CODE_SIGNING_ALLOWED=NO: no signing team needed here; the app is signed below.
+xcodebuild \
+    -project Murmur.xcodeproj \
+    -scheme Murmur \
+    -configuration Release \
+    -destination 'generic/platform=macOS' \
+    -derivedDataPath "$DERIVED" \
+    -skipPackagePluginValidation \
+    -skipMacroValidation \
+    -quiet \
+    ARCHS=arm64 \
+    CODE_SIGNING_ALLOWED=NO \
+    build
+
+if [ ! -d "$APP" ]; then
+    echo "error: build finished but $APP is missing" >&2
+    exit 1
+fi
+
+echo "==> Signing (ad-hoc)"
+# Sign from the inside out: embedded frameworks first (Swift packages are usually linked
+# statically, so there are often none), then the app with its entitlements.
+# No hardened runtime: it is only needed for notarization (the paid path), and with an
+# ad-hoc signature its library validation can stop embedded frameworks from loading.
+if [ -d "$APP/Contents/Frameworks" ]; then
+    find "$APP/Contents/Frameworks" -mindepth 1 -maxdepth 1 \( -name "*.framework" -o -name "*.dylib" \) -print0 |
+        while IFS= read -r -d '' item; do
+            codesign --force --sign - --timestamp=none "$item"
+        done
+fi
+codesign --force --sign - --timestamp=none --entitlements Murmur/Murmur.entitlements "$APP"
+codesign --verify --strict --verbose=2 "$APP"
+
+VERSION="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist")"
+NAME="Murmur-$VERSION"
+
+echo "==> Packing $NAME.zip"
+ditto -c -k --keepParent "$APP" "$OUT/$NAME.zip"
+
+echo "==> Packing $NAME.dmg"
+STAGE="$BUILD/dmg"
+rm -rf "$STAGE"
+mkdir -p "$STAGE"
+ditto "$APP" "$STAGE/Murmur.app"
+ln -s /Applications "$STAGE/Applications" # so people can drag Murmur onto it
+# hdiutil sometimes fails with "Resource busy" on build machines, so try a few times.
+for attempt in 1 2 3; do
+    if hdiutil create -volname "Murmur" -srcfolder "$STAGE" -ov -format UDZO "$OUT/$NAME.dmg" >/dev/null; then
+        break
+    fi
+    if [ "$attempt" = 3 ]; then
+        echo "error: hdiutil could not create the disk image" >&2
+        exit 1
+    fi
+    echo "hdiutil failed, trying again in 5 seconds"
+    sleep 5
+done
+rm -rf "$STAGE"
+
+echo "==> Checksums"
+(cd "$OUT" && shasum -a 256 "$NAME.dmg" "$NAME.zip" | tee SHA256SUMS.txt)
+
+echo
+echo "Done: $OUT"
+ls -lh "$OUT"
