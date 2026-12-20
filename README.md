@@ -1,6 +1,6 @@
 # Murmur
 
-Free, open-source, fully offline voice dictation for macOS.
+Free, open-source, fully offline voice dictation for macOS (English).
 
 Hold a key, talk, release the key, and the text appears in whatever app you are using.
 Everything runs on your Mac with [WhisperKit](https://github.com/argmaxinc/argmax-oss-swift)
@@ -63,8 +63,8 @@ Murmur puts the text on the clipboard, presses Cmd+V, then puts your previous cl
 
 | What | Where |
 |---|---|
-| Whisper model | `DictationController.swift`: `Transcriber(modelName: "base")`. Use `"large-v3-v20240930_626MB"` for the best accuracy, or `"large-v3-v20240930_turbo"` for speed on Macs with 16 GB+ RAM. |
-| Language | `Transcriber.swift`: `language` is `nil` (detect automatically). Set `"en"`, `"sl"`, `"es"`... to force one. |
+| Whisper model | `DictationController.swift`: `Transcriber(modelName: "base.en")`. Use `"small.en"` for better accuracy on older chips, `"large-v3-v20240930_626MB"` for the best accuracy, or `"large-v3-v20240930_turbo"` for speed on Macs with 16 GB+ RAM. |
+| Language | English only. `Transcriber.swift` forces `language: "en"`, so even the multilingual large models output English. |
 | Push-to-talk key | `DictationController.swift`: `pushToTalkKey` = `.rightOption`, `.rightCommand`, `.rightControl` or `.fn`. |
 
 To use Fn/Globe, also set System Settings > Keyboard > "Press 🌐 key to" > **Do Nothing**.

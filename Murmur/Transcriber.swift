@@ -8,19 +8,15 @@ actor Transcriber {
         var errorDescription: String? { "The speech model is not loaded yet." }
     }
 
-    /// "base" while developing (small, quick download).
+    /// "base.en" while developing (small, quick download, English only).
     /// Switch to "large-v3-v20240930_626MB" for release (best accuracy for the size).
+    /// Murmur transcribes English only, so any model works: the language is forced to English.
     let modelName: String
-
-    /// nil = detect the language of every dictation automatically.
-    /// Set a code such as "en", "sl" or "es" to force one language (faster and more accurate).
-    let language: String?
 
     private var pipe: WhisperKit?
 
-    init(modelName: String = "base", language: String? = nil) {
+    init(modelName: String = "base.en") {
         self.modelName = modelName
-        self.language = language
     }
 
     /// First launch downloads the model from Hugging Face and compiles it for the
@@ -53,12 +49,13 @@ actor Transcriber {
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Without `detectLanguage: true` WhisperKit always assumes English.
-    /// `skipSpecialTokens` keeps tokens like <|en|> and <|0.00|> out of the text.
+    /// English only: no language detection, which is faster and avoids short clips being
+    /// mistaken for another language. `skipSpecialTokens` keeps tokens like <|en|> and
+    /// <|0.00|> out of the text.
     private var decodeOptions: DecodingOptions {
         DecodingOptions(
-            language: language,
-            detectLanguage: language == nil,
+            language: "en",
+            detectLanguage: false,
             skipSpecialTokens: true,
             withoutTimestamps: true
         )

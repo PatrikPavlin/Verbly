@@ -27,7 +27,7 @@ final class DictationController: ObservableObject {
 
     private let hotkey = HotkeyMonitor()
     private let recorder = AudioRecorder()
-    private let transcriber = Transcriber(modelName: "base") // "large-v3-v20240930_626MB" for release
+    private let transcriber = Transcriber(modelName: "base.en") // "large-v3-v20240930_626MB" for release
     private let pill = PillWindow()
     private var recordingStart = Date()
     private var isStarting = false
