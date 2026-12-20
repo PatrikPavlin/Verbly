@@ -16,6 +16,7 @@ targets:
   Murmur:
     type: application
     platform: macOS
+    scheme: {}             # shared "Murmur" scheme, so `xcodebuild -scheme Murmur` works too
     sources:
       - path: Murmur
     dependencies:
