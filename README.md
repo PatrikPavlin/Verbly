@@ -1,0 +1,109 @@
+# Murmur
+
+Free, open-source, fully offline voice dictation for macOS.
+
+Hold a key, talk, release the key, and the text appears in whatever app you are using.
+Everything runs on your Mac with [WhisperKit](https://github.com/argmaxinc/argmax-oss-swift)
+(Whisper on Core ML). There is no cloud, no account and no subscription.
+
+> Status: MVP (hotkey, recording, on-device Whisper, paste, menu bar, floating pill).
+
+## Requirements
+
+- Apple Silicon Mac (M1 or newer)
+- macOS 14 (Sonoma) or newer
+- Xcode 16 or newer
+- [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`
+
+## Build and run
+
+```bash
+git clone https://github.com/PatrikPavlin/Murmur.git
+cd Murmur
+
+# 1. Your signing team (one time). macOS ties permissions to the code signature,
+#    so every build must be signed by the same team.
+cp Configs/Local.xcconfig.example Configs/Local.xcconfig
+#    then edit Configs/Local.xcconfig and set DEVELOPMENT_TEAM to your team ID
+
+# 2. Generate the Xcode project (run again whenever project.yml changes)
+xcodegen
+
+# 3. Open it and press Run (Cmd+R)
+open Murmur.xcodeproj
+```
+
+To find your team ID, open Xcode > Settings > Accounts, select your Apple ID and look at the team
+(a free "Personal Team" is enough). It is a 10-character code such as `A1B2C3D4E5`.
+Set the team in `Local.xcconfig`, not in Xcode's Signing tab: `xcodegen` overwrites the project file.
+
+The first build takes a few minutes while Xcode compiles WhisperKit.
+
+## First launch
+
+1. A waveform icon appears in the menu bar. There is no Dock icon.
+2. Allow the **Microphone** prompt.
+3. Allow **Accessibility** and **Input Monitoring** in System Settings > Privacy & Security.
+   The menu has buttons that open the right page. After granting Input Monitoring, quit Murmur and run it again.
+4. Wait while the menu says "Preparing model...". The first time, the Whisper model is downloaded
+   (to `~/Library/Application Support/Murmur/Models`) and compiled for the Neural Engine. This happens once per model.
+5. Open Notes or any text field, **hold Right Option, say a sentence, release**. The text is pasted.
+
+## Why each permission is needed
+
+| Permission | Why |
+|---|---|
+| Microphone | Records your voice, only while you hold the key. |
+| Input Monitoring | Sees when the push-to-talk key goes down and up. Murmur only listens to modifier keys and never blocks or records your typing. |
+| Accessibility | Sends the Cmd+V keystroke that pastes the text. |
+
+Murmur puts the text on the clipboard, presses Cmd+V, then puts your previous clipboard back.
+
+## Changing settings (in code for now)
+
+| What | Where |
+|---|---|
+| Whisper model | `DictationController.swift`: `Transcriber(modelName: "base")`. Use `"large-v3-v20240930_626MB"` for the best accuracy, or `"large-v3-v20240930_turbo"` for speed on Macs with 16 GB+ RAM. |
+| Language | `Transcriber.swift`: `language` is `nil` (detect automatically). Set `"en"`, `"sl"`, `"es"`... to force one. |
+| Push-to-talk key | `DictationController.swift`: `pushToTalkKey` = `.rightOption`, `.rightCommand`, `.rightControl` or `.fn`. |
+
+To use Fn/Globe, also set System Settings > Keyboard > "Press 🌐 key to" > **Do Nothing**.
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| Build error "requires a development team" | Create `Configs/Local.xcconfig` with your `DEVELOPMENT_TEAM` (see above), then run `xcodegen` again. |
+| Hotkey does nothing | Input Monitoring not granted, or granted after launch. Quit and run again. |
+| Text is not pasted | Accessibility not granted. Pasting into password fields is blocked by macOS. |
+| Permissions keep resetting | The code signature changed between builds. Keep one team in `Local.xcconfig`. In Accessibility and Input Monitoring, remove the old Murmur entry with the minus button and add it again. |
+| Fn key opens the emoji picker | System Settings > Keyboard > "Press 🌐 key to" > Do Nothing. |
+| First run takes minutes | Model download and Core ML compile. Only once per model. |
+| Output says "Thank you." on silence | Raise the silence threshold in `Transcriber.swift` (`0.003` to `0.006`). |
+| Mic works but text is empty | Hold the key longer than 0.3 s. Check the Xcode console or Console.app for errors. |
+| Slow transcription | Use a smaller model, or the `turbo` model on a Mac with 16 GB+ RAM. |
+
+## How it works
+
+```
+Hold key ──► Record mic ──► Release key ──► Whisper (on-device) ──► Cleanup ──► Paste into focused app
+ (hotkey)   (AVAudioEngine)                  (WhisperKit)          (rules)      (clipboard + Cmd+V)
+                 │
+                 └──► waveform in a floating pill
+```
+
+| File | Job |
+|---|---|
+| `MurmurApp.swift` | App entry, menu bar icon |
+| `DictationController.swift` | State machine that wires everything together |
+| `Permissions.swift` | Microphone, Accessibility and Input Monitoring checks and prompts |
+| `HotkeyMonitor.swift` | Global push-to-talk key (`CGEventTap`, listen only) |
+| `AudioRecorder.swift` | Microphone to 16 kHz mono Float32 (`AVAudioEngine`, `AVAudioConverter`) |
+| `Transcriber.swift` | Audio to text with WhisperKit |
+| `Cleaner.swift` | Removes tags like `[BLANK_AUDIO]` and filler words, fixes spacing and capitalization |
+| `TextInserter.swift` | Clipboard + Cmd+V, then restores your clipboard |
+| `PillWindow.swift`, `Views/` | Menu, floating pill and waveform |
+
+Project settings (no App Sandbox, Hardened Runtime with Audio Input, `LSUIElement`, Swift 5 language mode)
+live in `project.yml`, `Murmur/Info.plist` and `Murmur/Murmur.entitlements`.
+Murmur cannot be sandboxed (it watches a global key and pastes into other apps), so it is distributed outside the Mac App Store.

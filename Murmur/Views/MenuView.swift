@@ -1,0 +1,38 @@
+import AppKit
+import SwiftUI
+
+/// The menu that opens from the menu bar icon.
+struct MenuView: View {
+    @ObservedObject var controller: DictationController
+
+    var body: some View {
+        switch controller.state {
+        case .needsPermissions:
+            Text("Murmur needs permissions")
+            Button("Open Microphone settings")        { Permissions.openSettings(.microphone) }
+            Button("Open Input Monitoring settings")  { Permissions.openSettings(.inputMonitoring) }
+            Button("Open Accessibility settings")     { Permissions.openSettings(.accessibility) }
+            Text("After granting Input Monitoring, quit and reopen Murmur.")
+            Button("Try again")                       { controller.start() }
+        case .loadingModel:
+            Text("Preparing model... (first launch can take a few minutes)")
+        case .error(let message):
+            Text(message)
+            Button("Try again") { controller.start() }
+        case .recording:
+            Text("Listening... release \(controller.pushToTalkKey.name) to stop")
+        case .transcribing:
+            Text("Transcribing...")
+        case .idle:
+            Text("Hold \(controller.pushToTalkKey.name) to dictate")
+        }
+
+        if let lastError = controller.lastError {
+            Text(lastError)
+        }
+
+        Divider()
+        Button("Quit Murmur") { NSApplication.shared.terminate(nil) }
+            .keyboardShortcut("q")
+    }
+}

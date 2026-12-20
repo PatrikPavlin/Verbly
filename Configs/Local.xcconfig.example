@@ -1,0 +1,8 @@
+// Copy this file to Configs/Local.xcconfig and put your team ID in it.
+//
+// Where to find the ID: Xcode > Settings > Accounts > select your Apple ID >
+// your team ("Personal Team" is free). Or open Keychain Access, find the
+// "Apple Development: ..." certificate, and read "Organizational Unit".
+// It is a 10-character code such as A1B2C3D4E5.
+
+DEVELOPMENT_TEAM = YOUR_TEAM_ID

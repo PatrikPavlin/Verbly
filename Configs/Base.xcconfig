@@ -1,0 +1,12 @@
+// Shared build settings for the Murmur target.
+//
+// macOS ties Microphone / Input Monitoring / Accessibility permissions to the
+// app's code signature. Sign every build with the same Apple Development team,
+// or the permissions reset after each build.
+
+CODE_SIGN_STYLE = Automatic
+CODE_SIGN_IDENTITY = Apple Development
+DEVELOPMENT_TEAM =
+
+// Your team ID goes in Local.xcconfig (git-ignored). See Local.xcconfig.example.
+#include? "Local.xcconfig"
