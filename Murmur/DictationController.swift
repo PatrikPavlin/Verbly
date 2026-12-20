@@ -22,6 +22,11 @@ final class DictationController: ObservableObject {
     @Published private(set) var pushToTalkKey: PushToTalkKey
     /// The Whisper model, chosen in Settings. Base (English) by default.
     @Published private(set) var model: WhisperModel
+    /// What the model load is doing while `state == .loadingModel` (download % or preparing).
+    @Published private(set) var loadPhase: ModelLoadPhase = .preparing
+
+    /// Words Whisper gets wrong and what to type instead. Edited in Settings > Dictionary.
+    let dictionary = CustomDictionary()
 
     /// Live mic loudness for the waveform. A separate object, so 20 level updates per
     /// second redraw only the pill and not the whole menu bar menu.
@@ -80,7 +85,7 @@ final class DictationController: ObservableObject {
 
             state = .loadingModel
             do {
-                try await transcriber.load(model: model.id) // does nothing if it is already loaded
+                try await loadModel(model) // does nothing if it is already loaded
             } catch {
                 state = .error("Model failed to load: \(error.localizedDescription)")
                 return
@@ -135,7 +140,7 @@ final class DictationController: ObservableObject {
             state = .loadingModel
             Task {
                 do {
-                    try await transcriber.load(model: newModel.id)
+                    try await loadModel(newModel)
                     lastError = nil
                 } catch {
                     lastError = "Could not load \(newModel.title): \(error.localizedDescription)"
@@ -149,6 +154,29 @@ final class DictationController: ObservableObject {
         default:
             break // needsPermissions: start() loads the new model once permissions are granted
         }
+    }
+
+    // MARK: Model loading
+
+    private func loadModel(_ model: WhisperModel) async throws {
+        loadPhase = .preparing
+        // WhisperKit reports progress from a background thread, often. DispatchQueue.main
+        // keeps the updates in order, so a late "downloading" never replaces "preparing".
+        try await transcriber.load(model: model.id, onPhase: { phase in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self.showLoadPhase(phase) }
+            }
+        })
+    }
+
+    private func showLoadPhase(_ phase: ModelLoadPhase) {
+        guard state == .loadingModel else { return }
+        // Publish whole-percent steps only, so the menu and Settings do not redraw hundreds of times.
+        if case .downloading(let old) = loadPhase, case .downloading(let new) = phase,
+           Int(old * 100) == Int(new * 100) {
+            return
+        }
+        loadPhase = phase
     }
 
     // MARK: Recording
@@ -190,7 +218,8 @@ final class DictationController: ObservableObject {
         Task {
             do {
                 let raw  = try await transcriber.transcribe(samples)
-                let text = Cleaner.basic(raw)
+                // Dictionary after the cleaner, so its spelling wins ("iphone" -> "iPhone", not "IPhone").
+                let text = dictionary.apply(to: Cleaner.basic(raw))
                 if !text.isEmpty { TextInserter.insert(text) }
             } catch {
                 // Keep the app usable: report the problem and go back to idle.

@@ -1,7 +1,7 @@
 import ServiceManagement
 import SwiftUI
 
-/// Settings: push-to-talk key, Whisper model, launch at login.
+/// Settings, in two tabs: General (key, model, launch at login) and Dictionary.
 struct SettingsView: View {
     @ObservedObject var controller: DictationController
 
@@ -11,6 +11,16 @@ struct SettingsView: View {
     @State private var loginItemError: String?
 
     var body: some View {
+        TabView {
+            general
+                .tabItem { Label("General", systemImage: "gearshape") }
+            DictionarySettingsView(dictionary: controller.dictionary)
+                .tabItem { Label("Dictionary", systemImage: "character.book.closed") }
+        }
+        .frame(width: 480, height: 460)
+    }
+
+    private var general: some View {
         Form {
             Section("Dictation") {
                 Picker("Push-to-talk key", selection: keyBinding) {
@@ -36,11 +46,7 @@ struct SettingsView: View {
                 .disabled(!controller.canChangeModel)
 
                 if controller.state == .loadingModel {
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small)
-                        Text("Downloading and preparing the model. The first time can take a few minutes.")
-                    }
-                    .font(.caption)
+                    loadProgress
                 } else {
                     Text(controller.model.detail)
                         .font(.caption)
@@ -73,8 +79,26 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 460, height: 420)
         .onAppear(perform: refreshLoginItem)
+    }
+
+    @ViewBuilder
+    private var loadProgress: some View {
+        switch controller.loadPhase {
+        case .downloading(let fraction):
+            ProgressView(value: fraction) {
+                Text("Downloading \(controller.model.title)")
+            } currentValueLabel: {
+                Text("\(Int(fraction * 100))%")
+            }
+            .font(.caption)
+        case .preparing:
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Preparing the model for the Neural Engine. The first time can take a few minutes.")
+            }
+            .font(.caption)
+        }
     }
 
     // MARK: Bindings that go through the controller, so changes are saved and applied
@@ -123,5 +147,47 @@ struct SettingsView: View {
     private func refreshLoginItem() {
         loginItemStatus = SMAppService.mainApp.status
         launchAtLogin = loginItemStatus == .enabled || loginItemStatus == .requiresApproval
+    }
+}
+
+/// Settings > Dictionary: words Whisper keeps getting wrong and what to type instead.
+struct DictionarySettingsView: View {
+    @ObservedObject var dictionary: CustomDictionary
+
+    var body: some View {
+        Form {
+            Section {
+                if dictionary.entries.isEmpty {
+                    Text("No words yet. Click Add Word, then type what Whisper writes and what you want instead, for example \"cooper netties\" → \"Kubernetes\".")
+                        .foregroundStyle(.secondary)
+                }
+
+                ForEach($dictionary.entries) { $entry in
+                    HStack(spacing: 8) {
+                        TextField("Whisper writes", text: $entry.heard, prompt: Text("swift ui"))
+                        Image(systemName: "arrow.right")
+                            .foregroundStyle(.secondary)
+                        TextField("Murmur types", text: $entry.replacement, prompt: Text("SwiftUI"))
+                        Button {
+                            dictionary.removeEntry(entry.id)
+                        } label: {
+                            Image(systemName: "minus.circle")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Remove this word")
+                    }
+                    .labelsHidden()
+                }
+
+                Button("Add Word") { dictionary.addEntry() }
+            } header: {
+                Text("Custom dictionary")
+            } footer: {
+                Text("For names, brands and code terms. Matches whole words in any letter case. Leave the right side empty to delete a word.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
     }
 }
