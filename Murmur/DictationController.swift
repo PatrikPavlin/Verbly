@@ -138,7 +138,7 @@ final class DictationController: ObservableObject {
         guard !isStarting else { return }
         isStarting = true
 
-        Task {
+        Task { [self] in // the controller lives for the whole app
             defer { isStarting = false }
             hotkey.stop()
             lastError = nil
