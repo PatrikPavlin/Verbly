@@ -27,7 +27,7 @@ struct Dictation: Identifiable, Equatable {
 }
 
 /// The last 20 dictations, newest first, so text is never lost when a paste goes to the
-/// wrong place. Kept in memory only: it is gone when Murmur quits.
+/// wrong place. Kept in memory only: it is gone when Verbly quits.
 struct DictationHistory {
     static let limit = 20
 

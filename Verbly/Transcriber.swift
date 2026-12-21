@@ -2,7 +2,7 @@ import Foundation
 import WhisperKit
 
 /// A Whisper model the user can pick in Settings. `id` is the WhisperKit model name.
-/// Murmur is English only: the language is forced to English, so the multilingual
+/// Verbly is English only: the language is forced to English, so the multilingual
 /// large models work too (there is no English-only large model).
 struct WhisperModel: Identifiable, Equatable {
     let id: String
@@ -128,14 +128,14 @@ actor Transcriber {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// The dictionary words as Whisper prompt tokens: " Glossary: Kubernetes, SwiftUI, Murmur."
+    /// The dictionary words as Whisper prompt tokens: " Glossary: Kubernetes, SwiftUI, Verbly."
     /// Whisper reads the prompt as text that came before this clip, so it prefers
     /// those spellings. It is a nudge, not a rule; the dictionary still fixes the rest.
     struct Prompt {
         let words: [String]
         let tokens: [Int]
 
-        /// Whisper keeps at most 223 prompt tokens. Murmur stays well under that: a long
+        /// Whisper keeps at most 223 prompt tokens. Verbly stays well under that: a long
         /// prompt makes Whisper slower and more likely to copy it into the text.
         static let maxTokens = 120
 
@@ -186,7 +186,7 @@ actor Transcriber {
 
     /// Loads a model that was downloaded before straight from disk, with no network.
     /// (Given only a model name, WhisperKit asks Hugging Face for the file list on every
-    /// launch, so Murmur would not start without internet.)
+    /// launch, so Verbly would not start without internet.)
     /// Returns nil if this model was never downloaded or its files are missing or broken.
     private func loadSaved(model: String, base: URL,
                            onPhase: @Sendable (ModelLoadPhase) -> Void) async -> WhisperKit? {
@@ -202,7 +202,7 @@ actor Transcriber {
     }
 
     /// Where each model was downloaded to, by model name. Saved after the model loaded once.
-    private static let savedFoldersKey = "modelFolders"
+    static let savedFoldersKey = "modelFolders"   // also used by RenameMigration
 
     private static func savedFolder(for model: String) -> URL? {
         let folders = UserDefaults.standard.dictionary(forKey: savedFoldersKey) as? [String: String]
@@ -216,13 +216,13 @@ actor Transcriber {
         UserDefaults.standard.set(folders, forKey: savedFoldersKey)
     }
 
-    /// ~/Library/Application Support/Murmur/Models
+    /// ~/Library/Application Support/Verbly/Models
     private static func modelsFolder() throws -> URL {
         let support = try FileManager.default.url(for: .applicationSupportDirectory,
                                                   in: .userDomainMask,
                                                   appropriateFor: nil,
                                                   create: true)
-        let folder = support.appendingPathComponent("Murmur/Models", isDirectory: true)
+        let folder = support.appendingPathComponent("Verbly/Models", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder
     }

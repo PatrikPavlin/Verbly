@@ -30,7 +30,7 @@ final class PillWindow {
             p.backgroundColor = .clear
             p.hasShadow = false           // SwiftUI draws a soft shadow that follows the capsule
             p.ignoresMouseEvents = true
-            p.hidesOnDeactivate = false   // panels hide when their app is inactive, and Murmur is never active
+            p.hidesOnDeactivate = false   // panels hide when their app is inactive, and Verbly is never active
             p.isReleasedWhenClosed = false
             p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
             p.contentView = NSHostingView(rootView: PillView(controller: controller,

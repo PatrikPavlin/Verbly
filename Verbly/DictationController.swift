@@ -193,7 +193,7 @@ final class DictationController: ObservableObject {
     }
 
     /// Takes effect on the next recording. nil = follow the macOS default input.
-    /// If the chosen mic is unplugged, Murmur records from the default input until it is back.
+    /// If the chosen mic is unplugged, Verbly records from the default input until it is back.
     func setMicrophone(uid: String?) {
         guard uid != microphoneUID else { return }
         microphoneUID = uid

@@ -13,13 +13,13 @@ final class SettingsWindow {
         if window == nil {
             let hosting = NSHostingController(rootView: SettingsView(controller: controller))
             let w = NSWindow(contentViewController: hosting)
-            w.title = "Murmur Settings"
+            w.title = "Verbly Settings"
             w.styleMask = [.titled, .closable]
             w.isReleasedWhenClosed = false // closing only hides it, so it can be shown again
             w.center()
             window = w
         }
-        // Murmur is never the active app, so bring it forward or the window opens behind others.
+        // Verbly is never the active app, so bring it forward or the window opens behind others.
         NSApp.activate()
         window?.makeKeyAndOrderFront(nil)
         window?.orderFrontRegardless()

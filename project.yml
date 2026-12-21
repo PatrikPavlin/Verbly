@@ -1,6 +1,6 @@
-# XcodeGen spec. Run `xcodegen` in this folder to create Murmur.xcodeproj.
+# XcodeGen spec. Run `xcodegen` in this folder to create Verbly.xcodeproj.
 # This holds every setting from tutorial section 3, so you do not set them by hand.
-name: Murmur
+name: Verbly
 
 options:
   deploymentTarget:
@@ -23,12 +23,12 @@ packages:
     from: 1.4.0
 
 targets:
-  Murmur:
+  Verbly:
     type: application
     platform: macOS
-    scheme: {}             # shared "Murmur" scheme, so `xcodebuild -scheme Murmur` works too
+    scheme: {}             # shared "Verbly" scheme, so `xcodebuild -scheme Verbly` works too
     sources:
-      - path: Murmur
+      - path: Verbly
     dependencies:
       - package: argmax-oss-swift
         product: WhisperKit
@@ -48,14 +48,14 @@ targets:
       Release: Configs/Base.xcconfig
     settings:
       base:
-        PRODUCT_NAME: Murmur
-        PRODUCT_BUNDLE_IDENTIFIER: com.patrikpavlin.murmur
+        PRODUCT_NAME: Verbly
+        PRODUCT_BUNDLE_IDENTIFIER: com.patrikpavlin.verbly
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
-        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon   # Murmur/Assets.xcassets
-        INFOPLIST_FILE: Murmur/Info.plist          # LSUIElement + microphone text
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon   # Verbly/Assets.xcassets
+        INFOPLIST_FILE: Verbly/Info.plist          # LSUIElement + microphone text
         GENERATE_INFOPLIST_FILE: NO
-        CODE_SIGN_ENTITLEMENTS: Murmur/Murmur.entitlements   # no App Sandbox, Audio Input
+        CODE_SIGN_ENTITLEMENTS: Verbly/Verbly.entitlements   # no App Sandbox, Audio Input
         ENABLE_HARDENED_RUNTIME: YES
         ENABLE_APP_SANDBOX: NO
         SWIFT_VERSION: "5.0"                       # Swift 5 language mode (see tutorial section 2)

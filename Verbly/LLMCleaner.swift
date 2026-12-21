@@ -49,7 +49,7 @@ enum CleanupStatus: Equatable {
 /// proper punctuation, same words and meaning. Runs fully on the Mac with MLX.
 ///
 /// The model must never *answer* the dictation. If you dictate "write me a poem about
-/// cats", Murmur must type that sentence, not a poem. Three layers protect against that:
+/// cats", Verbly must type that sentence, not a poem. Three layers protect against that:
 /// strict instructions, the text wrapped in tags, and `CleanupGuard`, which throws away any
 /// output that does not look like a cleaned copy of the input.
 actor LLMCleaner {

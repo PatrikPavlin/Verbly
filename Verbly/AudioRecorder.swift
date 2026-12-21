@@ -11,7 +11,7 @@ final class AudioRecorder {
 
         var errorDescription: String? {
             switch self {
-            case .noInputDevice:   return "No microphone found. Connect one, or pick another in Murmur Settings > General > Microphone."
+            case .noInputDevice:   return "No microphone found. Connect one, or pick another in Verbly Settings > General > Microphone."
             case .converterFailed: return "Could not convert the microphone audio to 16 kHz."
             }
         }
@@ -80,7 +80,7 @@ final class AudioRecorder {
                                           &deviceID,
                                           UInt32(MemoryLayout<AudioDeviceID>.size))
         if status != noErr {
-            NSLog("Murmur: could not switch to the chosen microphone (error \(status)), using the default input")
+            NSLog("Verbly: could not switch to the chosen microphone (error \(status)), using the default input")
         }
     }
 

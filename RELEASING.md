@@ -1,13 +1,13 @@
-# Releasing Murmur
+# Releasing Verbly
 
-Murmur is released for free on GitHub Releases, without the paid Apple Developer Program.
+Verbly is released for free on GitHub Releases, without the paid Apple Developer Program.
 The app is ad-hoc signed and not notarized, so every user approves it once in
 System Settings > Privacy & Security > **Open Anyway**. The install steps for users are in
 `.github/release-notes.md`, which becomes the text of each release.
 
 ## One time: the signing certificate (keeps permissions after updates)
 
-macOS remembers Murmur's Microphone, Accessibility and Input Monitoring permissions by its
+macOS remembers Verbly's Microphone, Accessibility and Input Monitoring permissions by its
 signature. An ad-hoc signature is new with every build, so without this step users have to
 grant the permissions again after every update. A free, self-signed certificate used for every
 release gives every release the same signature, so the permissions stay.
@@ -16,11 +16,16 @@ release gives every release the same signature, so the permissions stay.
 scripts/make-signing-certificate.sh
 ```
 
-It creates the certificate **Murmur Release Signing**, adds it to your login keychain (for
+It creates the certificate **Verbly Release Signing**, adds it to your login keychain (for
 Way B below) and walks you through copying it into two GitHub secrets,
-`MURMUR_SIGNING_P12` and `MURMUR_SIGNING_PASSWORD` (for Way A). A backup goes to
-`~/Murmur-signing/`. Keep that folder private, never commit it, and keep using the same
+`VERBLY_SIGNING_P12` and `VERBLY_SIGNING_PASSWORD` (for Way A). A backup goes to
+`~/Verbly-signing/`. Keep that folder private, never commit it, and keep using the same
 certificate: a new one means every user grants the permissions once more.
+
+**Made the certificate before the rename?** Then it is called **Murmur Release Signing**, its
+backup is in `~/Murmur-signing/` and the GitHub secrets are `MURMUR_SIGNING_P12` and
+`MURMUR_SIGNING_PASSWORD`. Keep all of it: the build script signs with that certificate,
+and the GitHub build uses the `MURMUR_` secrets when the `VERBLY_` ones are missing.
 
 The first time the build script signs with it, macOS may ask whether `codesign` may use the key.
 Type your Mac password and click **Always Allow**.
@@ -51,7 +56,7 @@ git push origin v0.1.0
 1. GitHub builds the app on one of its Macs (**Actions** tab, about 10 to 20 minutes).
    If the two signing secrets are missing, the run shows a warning and the build is ad-hoc signed.
 2. When it is green, open **Releases**. There is a **draft** release with
-   `Murmur-0.1.0.dmg`, `Murmur-0.1.0.zip` and `SHA256SUMS.txt` attached.
+   `Verbly-0.1.0.dmg`, `Verbly-0.1.0.zip` and `SHA256SUMS.txt` attached.
 3. Click the pencil, write what is new at the top, and press **Publish release**.
 
 To only check that the build works, without a release: **Actions > Release > Run workflow**.
@@ -65,7 +70,7 @@ If the build fails, open the failed run in **Actions** and copy the red error li
 scripts/build-release.sh
 ```
 
-The files are in `build/release/`. The script signs with **Murmur Release Signing** when it is in
+The files are in `build/release/`. The script signs with **Verbly Release Signing** when it is in
 your keychain. Otherwise it signs ad-hoc and prints a warning. Then on GitHub: **Releases > Draft a new release**,
 create the tag (for example `v0.1.0`), paste the text of `.github/release-notes.md`,
 attach the three files from `build/release/` and press **Publish release**.
@@ -88,11 +93,11 @@ To see what users see, download the `.dmg` from the release page in Safari, then
   Mac builds use up the small free monthly allowance quickly, which is why the workflow
   only runs for tags and by hand.
 - **Permissions after updates.** Kept as long as every release is signed with the same
-  certificate (see the first section). If a user's permissions still break, the Murmur menu has
-  **Reset Murmur's permissions and restart**, which removes Murmur's old entries
+  certificate (see the first section). If a user's permissions still break, the Verbly menu has
+  **Reset Verbly's permissions and restart**, which removes Verbly's old entries
   (`tccutil reset`) so macOS asks again.
 - **Xcode builds and the release copy.** Xcode signs with your Apple Development certificate,
-  releases with Murmur Release Signing. macOS keeps one permission entry per app ID, so if you
+  releases with Verbly Release Signing. macOS keeps one permission entry per app ID, so if you
   switch between an Xcode build and a release copy in Applications, each one makes macOS forget
   the other's permissions. Use the reset item in the menu when that happens.
 - **Apple Developer Program ($99/year).** Developer ID signing and notarization remove the

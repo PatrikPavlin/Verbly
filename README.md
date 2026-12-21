@@ -1,4 +1,4 @@
-# Murmur
+# Verbly
 
 Free, open-source, fully offline voice dictation for macOS (English).
 
@@ -15,23 +15,28 @@ There is no cloud, no account and no subscription.
 
 Needs an Apple Silicon Mac (M1 or newer) with macOS 14 (Sonoma) or newer.
 
-1. Download the latest **Murmur-x.y.z.dmg** from [Releases](https://github.com/PatrikPavlin/Murmur/releases),
-   open it and drag **Murmur** into **Applications**.
-2. Open Murmur. macOS says it cannot check it for malware and does not open it. This is expected:
-   Murmur is free and not notarized by Apple, which needs a paid developer account.
-3. Open **System Settings > Privacy & Security**, scroll down and click **Open Anyway** next to Murmur.
+1. Download the latest **Verbly-x.y.z.dmg** from [Releases](https://github.com/PatrikPavlin/Verbly/releases),
+   open it and drag **Verbly** into **Applications**.
+2. Open Verbly. macOS says it cannot check it for malware and does not open it. This is expected:
+   Verbly is free and not notarized by Apple, which needs a paid developer account.
+3. Open **System Settings > Privacy & Security**, scroll down and click **Open Anyway** next to Verbly.
    You only do this once.
 
 Or run this in Terminal instead of steps 2 and 3:
 
 ```bash
-xattr -dr com.apple.quarantine /Applications/Murmur.app
+xattr -dr com.apple.quarantine /Applications/Verbly.app
 ```
 
 Then continue with [First launch](#first-launch).
 
 **Updating:** replace the app in Applications. If the hotkey or pasting stops working after an update,
-remove Murmur from Accessibility and Input Monitoring (minus button) and add it again.
+remove Verbly from Accessibility and Input Monitoring (minus button) and add it again.
+
+**Updating from Murmur** (the app's name before): quit Murmur, delete it from Applications and install Verbly.
+Verbly brings over your settings, dictionary and downloaded models on its first launch. macOS ties permissions
+to the app's identity, which changed with the name, so allow the microphone, Accessibility and Input Monitoring
+once more. If Murmur was set to launch at login, turn that on again in Verbly's Settings.
 
 ## Build from source
 
@@ -44,8 +49,8 @@ You need:
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`
 
 ```bash
-git clone https://github.com/PatrikPavlin/Murmur.git
-cd Murmur
+git clone https://github.com/PatrikPavlin/Verbly.git
+cd Verbly
 
 # 1. Your signing team (one time). macOS ties permissions to the code signature,
 #    so every build must be signed by the same team.
@@ -56,7 +61,7 @@ cp Configs/Local.xcconfig.example Configs/Local.xcconfig
 xcodegen
 
 # 3. Open it and press Run (Cmd+R)
-open Murmur.xcodeproj
+open Verbly.xcodeproj
 ```
 
 To find your team ID, open Xcode > Settings > Accounts, select your Apple ID and look at the team
@@ -71,12 +76,12 @@ Xcode asks you to **Trust & Enable** the `MLXHuggingFace` macros once. Click it,
 1. A waveform icon appears in the menu bar. There is no Dock icon.
 2. Allow the **Microphone** prompt.
 3. Allow **Accessibility** and **Input Monitoring** in System Settings > Privacy & Security.
-   The menu has buttons that open the right page. After granting Input Monitoring, quit Murmur and run it again.
+   The menu has buttons that open the right page. After granting Input Monitoring, quit Verbly and run it again.
 4. Wait while the menu says "Downloading..." (with a percentage) and then "Preparing...". The first time, the Whisper model
-   is downloaded (to `~/Library/Application Support/Murmur/Models`) and compiled for the Neural Engine.
-   This happens once per model. After that, Murmur needs no internet connection.
+   is downloaded (to `~/Library/Application Support/Verbly/Models`) and compiled for the Neural Engine.
+   This happens once per model. After that, Verbly needs no internet connection.
 5. Open Notes or any text field, **hold Right Option, say a sentence, release**. The text is pasted.
-6. In the background, Murmur also downloads the AI cleanup model (about 0.7 GB, once, to
+6. In the background, Verbly also downloads the AI cleanup model (about 0.7 GB, once, to
    `~/.cache/huggingface/hub`). Until it is ready, dictation works without AI cleanup.
    Settings shows the progress.
 
@@ -91,8 +96,8 @@ Xcode asks you to **Trust & Enable** the `MLXHuggingFace` macros once. Click it,
 | Add punctuation yourself | Say **"period"** (or "full stop"), **"comma"**, **"question mark"**, **"exclamation mark"**, **"colon"**, **"semicolon"**, **"dash"** or **"dot dot dot"**. "A period of time" or "the comma" stay words. |
 | Quote or bracket something | **"open quote"** … **"close quote"**, **"open paren"** … **"close paren"**. |
 | Take back what you just said | Say **"scratch that"**: the sentence before it is deleted. "Meet at 5. Scratch that. Meet at 6." types "Meet at 6." |
-| Send a chat message | End with **"press enter"** (or "press return"): Murmur pastes the text, then presses Return. Saying only "press enter" just presses Return. |
-| Get back lost text | Menu bar icon > **Recent Dictations**, click one to copy it, then paste with Cmd+V. It keeps the last 20, in memory only, so they are gone when Murmur quits. |
+| Send a chat message | End with **"press enter"** (or "press return"): Verbly pastes the text, then presses Return. Saying only "press enter" just presses Return. |
+| Get back lost text | Menu bar icon > **Recent Dictations**, click one to copy it, then paste with Cmd+V. It keeps the last 20, in memory only, so they are gone when Verbly quits. |
 | Use a shortcut with the same key | Just use it. Pressing another key while holding the push-to-talk key (Option+arrow, Option+e for accents) cancels the dictation quietly. |
 
 ## Why each permission is needed
@@ -100,10 +105,10 @@ Xcode asks you to **Trust & Enable** the `MLXHuggingFace` macros once. Click it,
 | Permission | Why |
 |---|---|
 | Microphone | Records your voice, only while you hold the key. |
-| Input Monitoring | Sees when the push-to-talk key goes down and up. Only while you hold that key, Murmur also sees other key presses, to notice Esc (cancel) or a shortcut. It never records your typing. |
+| Input Monitoring | Sees when the push-to-talk key goes down and up. Only while you hold that key, Verbly also sees other key presses, to notice Esc (cancel) or a shortcut. It never records your typing. |
 | Accessibility | Sends the Cmd+V keystroke that pastes the text, and keeps the Esc that cancels a dictation away from the app you are in. |
 
-Murmur puts the text on the clipboard, presses Cmd+V, then puts your previous clipboard back.
+Verbly puts the text on the clipboard, presses Cmd+V, then puts your previous clipboard back.
 
 ## Settings
 
@@ -111,7 +116,7 @@ Open the menu bar icon > **Settings...**
 
 | Setting | Options |
 |---|---|
-| Microphone | System default (default, follows System Settings > Sound > Input) or a specific mic. If the chosen mic is unplugged, Murmur uses the default input until it is back. |
+| Microphone | System default (default, follows System Settings > Sound > Input) or a specific mic. If the chosen mic is unplugged, Verbly uses the default input until it is back. |
 | Push-to-talk key | Right Option (default), Right Command, Right Control or Fn. Takes effect right away. |
 | Speech model | Base (default, fast), Small, Large v3 (most accurate, recommended) or Large v3 Turbo (fastest large model, 16 GB+ memory). A new model is downloaded the first time you pick it; the old one keeps working until it is ready. |
 | Play sounds | A soft click when recording starts and stops, another sound when you cancel. On by default. |
@@ -120,16 +125,16 @@ Open the menu bar icon > **Settings...**
 | Clean up with AI | Removes filler words and false starts and fixes punctuation with a small model on your Mac. On by default. Off frees its memory. |
 | AI model | Fast (Gemma 3 1B, about 0.7 GB, default) or Better (Llama 3.2 3B, about 1.8 GB, 16 GB of memory recommended). |
 | Match the app's style | Casual tone in Messages, Slack and WhatsApp, polite in Mail, exact code names in Xcode and terminals. The list is in `AppStyles.swift`. |
-| Launch at login | Starts Murmur when you log in. If macOS asks, approve it in System Settings > General > Login Items. |
+| Launch at login | Starts Verbly when you log in. If macOS asks, approve it in System Settings > General > Login Items. |
 | Dictionary (second tab) | Words Whisper keeps getting wrong and what to type instead, for example `swift ui` → `SwiftUI` or `cooper netties` → `Kubernetes`. Matches whole words in any letter case. Leave the right side empty to delete a word, or the left side empty to only teach Whisper the spelling. |
-| Teach Whisper these words (Dictionary tab) | Gives Whisper the "Murmur types" words as a prompt before each dictation, so it spells them right more often. On by default. If Whisper copies the word list instead of hearing you, Murmur transcribes again without it. |
+| Teach Whisper these words (Dictionary tab) | Gives Whisper the "Verbly types" words as a prompt before each dictation, so it spells them right more often. On by default. If Whisper copies the word list instead of hearing you, Verbly transcribes again without it. |
 
-Murmur is English only: the language is forced to English, so even the multilingual large models output English.
+Verbly is English only: the language is forced to English, so even the multilingual large models output English.
 
 To use Fn/Globe, also set System Settings > Keyboard > "Press 🌐 key to" > **Do Nothing**.
 
 Launch at login remembers where the app is. A build run from Xcode lives in a temporary build folder,
-so for daily use copy `Murmur.app` to `/Applications` (Product > Show Build Folder in Finder) and turn the setting on from that copy.
+so for daily use copy `Verbly.app` to `/Applications` (Product > Show Build Folder in Finder) and turn the setting on from that copy.
 
 ## Troubleshooting
 
@@ -138,17 +143,17 @@ so for daily use copy `Murmur.app` to `/Applications` (Product > Show Build Fold
 | Build error "requires a development team" | Create `Configs/Local.xcconfig` with your `DEVELOPMENT_TEAM` (see above), then run `xcodegen` again. |
 | Hotkey does nothing | Input Monitoring not granted, or granted after launch. Quit and run again. |
 | Text is not pasted | Accessibility not granted. Pasting into password fields is blocked by macOS. |
-| Permissions keep resetting | The code signature changed between builds. Keep one team in `Local.xcconfig`. Then menu bar icon > **Reset Murmur's permissions and restart**, and allow them again. An Xcode build and a release copy in Applications have different signatures, so switching between them does this too. |
+| Permissions keep resetting | The code signature changed between builds. Keep one team in `Local.xcconfig`. Then menu bar icon > **Reset Verbly's permissions and restart**, and allow them again. An Xcode build and a release copy in Applications have different signatures, so switching between them does this too. |
 | Fn key opens the emoji picker | System Settings > Keyboard > "Press 🌐 key to" > Do Nothing. |
 | First run takes minutes | Model download and Core ML compile. Only once per model. |
 | Download percentage stays on one number | The percentage counts files, not bytes, and one file holds most of the model. Wait, it is still downloading. |
 | A name or word is always spelled wrong | Add it in Settings > Dictionary. |
-| A click plays when you use Right Option in shortcuts | The key starts a recording before Murmur can tell it is a shortcut. Turn off Play sounds, or pick another push-to-talk key. |
+| A click plays when you use Right Option in shortcuts | The key starts a recording before Verbly can tell it is a shortcut. Turn off Play sounds, or pick another push-to-talk key. |
 | "New line" or "period" turns into formatting when you wanted the words | Turn off Settings > Voice commands. |
 | Esc does not cancel | Accessibility is not granted. |
 | Output says "Thank you." on silence | Raise the silence threshold in `Transcriber.swift` (`0.003` to `0.006`). |
 | AI cleanup changed nothing | It only runs on 3 words or more, and it keeps your text whenever its result does not look like a cleaned copy (for example if it tried to answer a question). That is on purpose. |
-| AI cleanup is slow | Pick the Fast model. Murmur waits at most 5 seconds and then pastes the text without AI cleanup. |
+| AI cleanup is slow | Pick the Fast model. Verbly waits at most 5 seconds and then pastes the text without AI cleanup. |
 | Build error about Metal or `metal` not found | Install the Metal Toolchain: `xcodebuild -downloadComponent MetalToolchain`. |
 | Build error "Macro ... must be enabled" | Click Trust & Enable on the macro prompt in Xcode's issue list, then build again. |
 | Mic works but text is empty | Hold the key longer than 0.3 s. Check the Xcode console or Console.app for errors. |
@@ -165,7 +170,7 @@ Hold key ──► Record mic ──► Release key ──► Whisper (on-device
 
 | File | Job |
 |---|---|
-| `MurmurApp.swift` | App entry, menu bar icon |
+| `VerblyApp.swift` | App entry, menu bar icon |
 | `DictationController.swift` | State machine that wires everything together |
 | `Permissions.swift` | Microphone, Accessibility and Input Monitoring checks and prompts |
 | `HotkeyMonitor.swift` | Global push-to-talk key (`CGEventTap`, listen only), plus Esc and shortcuts while it is held |
@@ -183,8 +188,8 @@ Hold key ──► Record mic ──► Release key ──► Whisper (on-device
 | `PillWindow.swift`, `SettingsWindow.swift`, `Views/` | Menu, settings, floating pill and waveform |
 
 Project settings (no App Sandbox, Hardened Runtime with Audio Input, `LSUIElement`, Swift 5 language mode)
-live in `project.yml`, `Murmur/Info.plist` and `Murmur/Murmur.entitlements`.
-Murmur cannot be sandboxed (it watches a global key and pastes into other apps), so it is distributed outside the Mac App Store.
+live in `project.yml`, `Verbly/Info.plist` and `Verbly/Verbly.entitlements`.
+Verbly cannot be sandboxed (it watches a global key and pastes into other apps), so it is distributed outside the Mac App Store.
 
 ## Releasing
 
@@ -194,5 +199,5 @@ such as `v0.1.0` makes GitHub build it and create a draft release.
 ## License
 
 [MIT](LICENSE). WhisperKit, the Whisper models and MLX are MIT licensed too. The AI cleanup models have their own
-licenses ([Gemma terms](https://ai.google.dev/gemma/terms), [Llama 3.2 license](https://www.llama.com/llama3_2/license/)); Murmur downloads them
+licenses ([Gemma terms](https://ai.google.dev/gemma/terms), [Llama 3.2 license](https://www.llama.com/llama3_2/license/)); Verbly downloads them
 from Hugging Face on first use and does not ship them.

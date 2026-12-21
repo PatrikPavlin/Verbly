@@ -1,23 +1,24 @@
 #!/usr/bin/env bash
-# Builds a release copy of Murmur and packs it for GitHub Releases.
+# Builds a release copy of Verbly and packs it for GitHub Releases.
 #
 #   scripts/build-release.sh
 #
 # Output in build/release/:
-#   Murmur-<version>.dmg   for people (open it, drag Murmur to Applications)
-#   Murmur-<version>.zip   the same app, for Homebrew or auto-updates later
+#   Verbly-<version>.dmg   for people (open it, drag Verbly to Applications)
+#   Verbly-<version>.zip   the same app, for Homebrew or auto-updates later
 #   SHA256SUMS.txt         checksums of both
 #
-# The app is signed with the free, self-signed certificate "Murmur Release Signing"
-# (make it once with scripts/make-signing-certificate.sh). The same certificate on every
-# release lets macOS keep Murmur's permissions after an update. Without it the app is
+# The app is signed with the free, self-signed certificate "Verbly Release Signing"
+# (make it once with scripts/make-signing-certificate.sh), or "Murmur Release Signing",
+# its name from before the app was renamed. The same certificate on every
+# release lets macOS keep Verbly's permissions after an update. Without it the app is
 # ad-hoc signed, and users grant the permissions again after each update.
 # Either way it is not notarized (that needs the paid Apple Developer Program), so macOS asks
 # each user to approve it once: System Settings > Privacy & Security > Open Anyway.
 # See RELEASING.md.
 #
-# MURMUR_SIGN_IDENTITY=<name>  sign with another certificate
-# MURMUR_REQUIRE_SIGNING=1     stop instead of falling back to ad-hoc (the GitHub build sets it)
+# VERBLY_SIGN_IDENTITY=<name>  sign with another certificate
+# VERBLY_REQUIRE_SIGNING=1     stop instead of falling back to ad-hoc (the GitHub build sets it)
 #
 # The version comes from MARKETING_VERSION in project.yml.
 set -euo pipefail
@@ -27,7 +28,7 @@ ROOT="$(pwd)"
 BUILD="$ROOT/build"
 DERIVED="$BUILD/DerivedData"
 OUT="$BUILD/release"
-APP="$DERIVED/Build/Products/Release/Murmur.app"
+APP="$DERIVED/Build/Products/Release/Verbly.app"
 
 if ! command -v xcodegen >/dev/null; then
     echo "error: xcodegen not found. Install it with: brew install xcodegen" >&2
@@ -67,16 +68,16 @@ if ! xcodebuild -showComponent MetalToolchain 2>/dev/null | grep -qi "status: in
     xcodebuild -downloadComponent MetalToolchain
 fi
 
-echo "==> Generating Murmur.xcodeproj"
+echo "==> Generating Verbly.xcodeproj"
 xcodegen generate --quiet
 
-echo "==> Building Murmur (Release, Apple Silicon). The first build takes a few minutes."
+echo "==> Building Verbly (Release, Apple Silicon). The first build takes a few minutes."
 rm -rf "$OUT" "$APP"
 mkdir -p "$OUT"
 # CODE_SIGNING_ALLOWED=NO: no signing team needed here; the app is signed below.
 xcodebuild \
-    -project Murmur.xcodeproj \
-    -scheme Murmur \
+    -project Verbly.xcodeproj \
+    -scheme Verbly \
     -configuration Release \
     -destination 'generic/platform=macOS' \
     -derivedDataPath "$DERIVED" \
@@ -92,17 +93,30 @@ if [ ! -d "$APP" ]; then
     exit 1
 fi
 
-IDENTITY="${MURMUR_SIGN_IDENTITY:-Murmur Release Signing}"
+# Before the rename the certificate was "Murmur Release Signing". It still works: keep using
+# the certificate you have, since a new one makes every user grant the permissions again.
+if [ -n "${VERBLY_SIGN_IDENTITY:-}" ]; then
+    CANDIDATES=("$VERBLY_SIGN_IDENTITY")
+else
+    CANDIDATES=("Verbly Release Signing" "Murmur Release Signing")
+fi
+IDENTITY="${CANDIDATES[0]}"
+for name in "${CANDIDATES[@]}"; do
+    if security find-certificate -c "$name" >/dev/null 2>&1; then
+        IDENTITY="$name"
+        break
+    fi
+done
 if security find-certificate -c "$IDENTITY" >/dev/null 2>&1; then
     SIGN="$IDENTITY"
     echo "==> Signing with \"$IDENTITY\" (users keep their permissions after updating)"
-elif [ -n "${MURMUR_REQUIRE_SIGNING:-}" ]; then
+elif [ -n "${VERBLY_REQUIRE_SIGNING:-}" ]; then
     echo "error: the certificate \"$IDENTITY\" is not in the keychain. See RELEASING.md." >&2
     exit 1
 else
     SIGN="-"
     echo "==> Signing (ad-hoc)"
-    echo "warning: no \"$IDENTITY\" certificate, so users lose Murmur's permissions when they" >&2
+    echo "warning: no \"$IDENTITY\" certificate, so users lose Verbly's permissions when they" >&2
     echo "         update to this build. Run scripts/make-signing-certificate.sh once to fix that." >&2
 fi
 
@@ -116,15 +130,15 @@ if [ -d "$APP/Contents/Frameworks" ]; then
             codesign --force --sign "$SIGN" --timestamp=none "$item"
         done
 fi
-codesign --force --sign "$SIGN" --timestamp=none --entitlements Murmur/Murmur.entitlements "$APP"
+codesign --force --sign "$SIGN" --timestamp=none --entitlements Verbly/Verbly.entitlements "$APP"
 codesign --verify --strict --verbose=2 "$APP"
-# What macOS checks to recognise Murmur after an update. With the certificate it names the
+# What macOS checks to recognise Verbly after an update. With the certificate it names the
 # bundle ID and the certificate, so it is the same for every release; ad-hoc it is a hash
 # of this one build.
 codesign --display --requirements - "$APP" 2>&1 | grep designated || true
 
 VERSION="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist")"
-NAME="Murmur-$VERSION"
+NAME="Verbly-$VERSION"
 
 echo "==> Packing $NAME.zip"
 ditto -c -k --keepParent "$APP" "$OUT/$NAME.zip"
@@ -133,11 +147,11 @@ echo "==> Packing $NAME.dmg"
 STAGE="$BUILD/dmg"
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
-ditto "$APP" "$STAGE/Murmur.app"
-ln -s /Applications "$STAGE/Applications" # so people can drag Murmur onto it
+ditto "$APP" "$STAGE/Verbly.app"
+ln -s /Applications "$STAGE/Applications" # so people can drag Verbly onto it
 # hdiutil sometimes fails with "Resource busy" on build machines, so try a few times.
 for attempt in 1 2 3; do
-    if hdiutil create -volname "Murmur" -srcfolder "$STAGE" -ov -format UDZO "$OUT/$NAME.dmg" >/dev/null; then
+    if hdiutil create -volname "Verbly" -srcfolder "$STAGE" -ov -format UDZO "$OUT/$NAME.dmg" >/dev/null; then
         break
     fi
     if [ "$attempt" = 3 ]; then

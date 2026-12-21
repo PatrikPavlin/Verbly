@@ -3,7 +3,7 @@ import Foundation
 
 /// A microphone (audio input device) on this Mac.
 ///
-/// `uid` is what Murmur saves: it stays the same across restarts and replugging,
+/// `uid` is what Verbly saves: it stays the same across restarts and replugging,
 /// while `id` (the Core Audio device number) can change.
 struct Microphone: Identifiable, Equatable {
     let id: AudioDeviceID
@@ -23,7 +23,7 @@ final class Microphones: ObservableObject {
         refresh()
 
         // Re-list whenever a device is added or removed (a headset, AirPods, a USB mic)
-        // or the default input changes. Murmur lives until it quits, so these stay on.
+        // or the default input changes. Verbly lives until it quits, so these stay on.
         for selector in [kAudioHardwarePropertyDevices, kAudioHardwarePropertyDefaultInputDevice] {
             var address = Self.address(selector)
             AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject),
