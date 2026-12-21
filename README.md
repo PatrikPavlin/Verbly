@@ -173,7 +173,7 @@ Hold key ──► Record mic ──► Release key ──► Whisper (on-device
 | `Microphones.swift` | Lists the Mac's microphones with Core Audio and follows plugging in and out |
 | `Transcriber.swift` | Audio to text with WhisperKit, with your dictionary words as a prompt |
 | `Cleaner.swift` | Removes tags like `[BLANK_AUDIO]` and filler words, fixes spacing and capitalization |
-| `VoiceCommands.swift` | Spoken commands: line breaks, punctuation, "scratch that", "press enter" |
+| `VoiceCommands.swift` | Spoken commands: line breaks, punctuation, "scratch that", "press enter" (and "Karma." heard for "comma") |
 | `LLMCleaner.swift` | AI cleanup with a small MLX model, plus `CleanupGuard`, which drops any result that is not a cleaned copy of what you said |
 | `AppStyles.swift` | The tone for each app (casual, email, code, notes) |
 | `CustomDictionary.swift` | Your word replacements, applied last, and the words given to Whisper as hints |

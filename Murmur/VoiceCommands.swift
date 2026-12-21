@@ -81,7 +81,7 @@ enum VoiceCommands {
     private static let spokenCommands = [
         #"new[\s-]*paragraph"#, #"new[\s-]*line"#,
         #"full[\s-]*stop"#, "period", #"question[\s-]*mark"#, #"exclamation[\s-]*(?:mark|point)"#,
-        #"semi[\s-]*colon"#, "colon", "comma", "dash", "ellipsis", #"dot[\s-]+dot[\s-]+dot"#,
+        #"semi[\s-]*colon"#, "colon", "comma", "karma", "dash", "ellipsis", #"dot[\s-]+dot[\s-]+dot"#,
         #"open[\s-]*quotes?"#, #"(?:close|end)[\s-]*quotes?"#, "unquote",
         #"open[\s-]*(?:paren|parenthesis|bracket)"#, #"close[\s-]*(?:paren|parenthesis|bracket)"#,
     ]
@@ -101,7 +101,7 @@ enum VoiceCommands {
         case "period", "fullstop": return .sentenceEnd(".")
         case "questionmark": return .sentenceEnd("?")
         case "exclamationmark", "exclamationpoint": return .sentenceEnd("!")
-        case "comma": return .pause(",")
+        case "comma", "karma": return .pause(",")
         case "colon": return .pause(":")
         case "semicolon": return .pause(";")
         case "dash": return .pause("—")
@@ -121,6 +121,18 @@ enum VoiceCommands {
     ]
 
     private enum NextCase { case upper, lower }
+
+    /// Words given to Whisper as a hint while voice commands are on. Without it, a "comma"
+    /// said on its own is often heard as "Karma."
+    static let whisperHints = ["comma"]
+
+    /// Whisper's "Karma." for a spoken "comma": on its own, with Whisper's punctuation after
+    /// it, and capitalized or after punctuation, as Whisper writes a word it heard alone.
+    /// "Good karma." and "karma is real" stay.
+    private static func isMisheardComma(_ spoken: String, before: String, after: String) -> Bool {
+        guard !after.isEmpty else { return false }
+        return !before.isEmpty || spoken.first?.isUppercase == true
+    }
 
     private static func applyingInlineCommands(_ text: String) -> String {
         guard let regex = inlineRegex else { return text }
@@ -147,10 +159,14 @@ enum VoiceCommands {
                   let commandRange = Range(match.range(at: 2), in: text),
                   let kind = kind(of: String(text[commandRange]))
             else { continue }
+            let spoken = String(text[commandRange])
             let before = Range(match.range(at: 1), in: text).map { String(text[$0]) } ?? ""
             let after = Range(match.range(at: 3), in: text).map { String(text[$0]) } ?? ""
             let next = text[whole.upperBound...]
 
+            if spoken.lowercased() == "karma", !isMisheardComma(spoken, before: before, after: after) {
+                continue // real karma
+            }
             if kind.isAlsoAWord, before.isEmpty,
                wordMarkers.contains(lastWord(of: text[..<whole.lowerBound])) || firstWord(of: next) == "of" {
                 continue // a word, not a command: it stays in the text as it is

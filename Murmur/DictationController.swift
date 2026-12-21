@@ -407,7 +407,9 @@ final class DictationController: ObservableObject {
             samples = Array(samples.dropFirst(Self.startSoundSamples))
         }
         let useVoiceCommands = voiceCommandsEnabled
-        let hints = dictionaryHintsEnabled ? dictionary.hintWords : []
+        // Dictionary words, plus "comma" so Whisper does not hear it as "Karma."
+        let hints = (dictionaryHintsEnabled ? dictionary.hintWords : [])
+            + (useVoiceCommands ? VoiceCommands.whisperHints : [])
         let useAI = aiCleanupEnabled && cleanupStatus == .ready
         let style = appStylesEnabled ? AppStyles.style(for: targetBundleID) : AppStyles.neutral
 
