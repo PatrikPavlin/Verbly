@@ -108,6 +108,19 @@ final class DictationController: ObservableObject {
     /// TranslateGemma, loaded only while translate mode uses it.
     private let translationModel = LLMCleaner()
     private var translatorLoad: Task<Void, Never>?
+    /// On Macs with little memory TranslateGemma is "parked": out of memory while you do
+    /// not translate, loaded again when you press the translate key (see `parksTranslator`).
+    private(set) var translatorParked = false
+    private var translatorParkTimer: Task<Void, Never>?
+    /// Loads a parked TranslateGemma while you speak. The translation waits for it.
+    private var translatorWake: Task<Void, Never>?
+
+    /// With 8 GB, Whisper Large, the cleanup model and TranslateGemma (about 2.5 GB in
+    /// memory) together made the Mac swap and lag. There, TranslateGemma leaves memory
+    /// 2 minutes after the last translation, and loads again (from disk, a few seconds)
+    /// while you speak the next one. With 16 GB or more it stays loaded.
+    static let parksTranslator = ProcessInfo.processInfo.physicalMemory < 12 * 1024 * 1024 * 1024
+    private static let translatorIdleTime: Duration = .seconds(120)
     /// Transcribes while you talk, when streaming is on. One per dictation.
     private var streaming: StreamingSession?
     private var cleanupLoad: Task<Void, Never>?
@@ -373,8 +386,38 @@ final class DictationController: ObservableObject {
         } else if translatorStatus != .off || translatorLoad != nil {
             translatorLoad?.cancel()
             translatorLoad = nil
+            translatorParkTimer?.cancel()
+            translatorParkTimer = nil
+            translatorWake = nil
+            translatorParked = false
             translatorStatus = .off
             Task { await translationModel.unload() }
+        }
+    }
+
+    /// Low-memory Macs only: unload TranslateGemma once it has not been used for a while.
+    private func scheduleTranslatorPark() {
+        guard Self.parksTranslator else { return }
+        translatorParkTimer?.cancel()
+        translatorParkTimer = Task {
+            try? await Task.sleep(for: Self.translatorIdleTime)
+            guard !Task.isCancelled, translatorStatus == .ready, translatorWake == nil,
+                  !(isTranslating && state != .idle) else { return }
+            translatorParked = true
+            await translationModel.unload()
+        }
+    }
+
+    /// The translate key was pressed: load a parked TranslateGemma while you speak.
+    private func wakeTranslator() {
+        translatorParkTimer?.cancel()
+        translatorParkTimer = nil
+        guard translatorParked, translatorWake == nil else { return }
+        translatorWake = Task {
+            try? await translationModel.load(.translateGemma, onProgress: { _ in })
+            translatorParked = false
+            translatorWake = nil // the translation waiting on it keeps its own reference
+            scheduleTranslatorPark() // in case the recording was cancelled
         }
     }
 
@@ -391,6 +434,8 @@ final class DictationController: ObservableObject {
                 })
                 guard !Task.isCancelled else { return }
                 translatorStatus = .ready
+                translatorParked = false
+                scheduleTranslatorPark()
             } catch {
                 guard !Task.isCancelled else { return }
                 translatorStatus = .failed(error.localizedDescription)
@@ -947,6 +992,7 @@ final class DictationController: ObservableObject {
         isEditing = false
         isTranslating = true
         beginRecording()
+        if state == .recording, translatesWith == .translateGemma { wakeTranslator() }
     }
 
     /// Writes down what was said in its own language, translates it unless it already is
@@ -956,6 +1002,7 @@ final class DictationController: ObservableObject {
         let spoken = translateSpoken == Translation.autoDetect ? nil : translateSpoken
         let target = translateTarget
         let engine = translator == .translateGemma ? translationModel : cleaner
+        let wake = translatorWake
 
         isPolishing = false
         state = .transcribing
@@ -969,6 +1016,7 @@ final class DictationController: ObservableObject {
                 #endif
                 if !text.isEmpty, Translation.needsTranslation(heard: heard.language, target: target) {
                     isPolishing = true
+                    await wake?.value // a parked TranslateGemma, loading since you pressed the key
                     let source = heard.language ?? Translation.english.code
                     for step in Translation.steps(from: source, to: target) {
                         guard let translated = await engine.translate(text, from: step.from, to: step.to) else {
@@ -992,6 +1040,7 @@ final class DictationController: ObservableObject {
             }
             isPolishing = false
             isTranslating = false
+            if translator == .translateGemma { scheduleTranslatorPark() }
             state = .idle
             if let notice {
                 showNotice(notice)

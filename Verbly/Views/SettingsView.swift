@@ -429,6 +429,9 @@ struct SettingsView: View {
             }
         }
 
+        if controller.translatesWith == .translateGemma, DictationController.parksTranslator {
+            Footnote("This Mac has less than 12 GB of memory, so TranslateGemma leaves memory 2 minutes after your last translation and loads again while you speak. The first translation after a break takes a few seconds longer.")
+        }
         Footnote("Double-tap for hands-free and Esc to cancel work here too. Voice commands and AI cleanup are made for English dictation, so they are skipped; the dictionary still applies.")
         PrivacyNote(text: "Speech and translation both run on your Mac. Nothing you say leaves it.")
     }
