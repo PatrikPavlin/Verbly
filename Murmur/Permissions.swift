@@ -53,6 +53,26 @@ enum Permissions {
         }
     }
 
+    // MARK: Reset
+
+    /// After an update to a build with a different signature, System Settings can still show
+    /// Murmur switched on while macOS no longer applies it to this copy. Removing Murmur's
+    /// entries (as `tccutil reset` does in Terminal, no admin password needed) and restarting
+    /// lets Murmur ask again, and the new answer belongs to this copy.
+    @MainActor
+    static func resetAndRelaunch() {
+        if let bundleID = Bundle.main.bundleIdentifier {
+            for service in ["Microphone", "Accessibility", "ListenEvent"] {
+                let tccutil = Process()
+                tccutil.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+                tccutil.arguments = ["reset", service, bundleID]
+                try? tccutil.run()
+                tccutil.waitUntilExit()
+            }
+        }
+        relaunch()
+    }
+
     // MARK: Settings deep links
 
     enum Pane: String {

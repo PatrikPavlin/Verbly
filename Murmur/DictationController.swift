@@ -420,7 +420,12 @@ final class DictationController: ObservableObject {
                 // it. The AI sees the line breaks and keeps them. The dictionary comes last so
                 // its spelling wins ("iPhone", not "IPhone").
                 var text = Cleaner.basic(raw)
-                if useVoiceCommands { text = VoiceCommands.apply(text) }
+                var pressEnter = false
+                if useVoiceCommands {
+                    let commands = VoiceCommands.apply(text)
+                    text = commands.text
+                    pressEnter = commands.pressEnter
+                }
                 if useAI, !text.isEmpty {
                     isPolishing = true
                     text = await cleaner.clean(text, style: style)
@@ -430,6 +435,8 @@ final class DictationController: ObservableObject {
                     TextInserter.insert(text)
                     history.add(text)
                 }
+                // "... press enter": send the chat message, after the paste has landed.
+                if pressEnter { TextInserter.pressReturn(afterPaste: !text.isEmpty) }
             } catch {
                 // Keep the app usable: report the problem and go back to idle.
                 lastError = "Transcription failed: \(error.localizedDescription)"
