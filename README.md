@@ -111,7 +111,7 @@ Xcode asks you to **Trust & Enable** the `MLXHuggingFace` macros once. Click it,
 | Take back what you just said | Say **"scratch that"**: the sentence before it is deleted. "Meet at 5. Scratch that. Meet at 6." types "Meet at 6." |
 | Send a chat message | End with **"press enter"** (or "press return"): Verbly pastes the text, then presses Return. Saying only "press enter" just presses Return. |
 | Edit text by voice | **Select text** in any app, hold the **edit key** (Right Command by default) and say what to change: "make it shorter", "more formal", "fix the grammar", "turn this into bullet points", "translate to Spanish". Release, and the AI model rewrites the selection in place. A pencil shows in the pill. Cmd+Z in the app brings the old text back. Say the instruction in English; the text itself can be in any language the model knows. |
-| Get back lost text | Menu bar icon > **Recent Dictations**, click one to copy it, then paste with Cmd+V. It keeps the last 20, in memory only, so they are gone when Verbly quits. |
+| Get back lost text | Menu bar icon > **Recent**, click one to copy it, then paste with Cmd+V. It keeps the last 20, in memory only, so they are gone when Verbly quits. |
 | Use a shortcut with the same key | Just use it. Pressing another key while holding the push-to-talk key (Option+arrow, Option+e for accents) cancels the dictation quietly. |
 
 ## Why each permission is needed
@@ -147,8 +147,8 @@ Open the menu bar icon > **Settings...**
 | Storage | Lists the speech and AI models you downloaded but no longer use, with their size. **Delete Unused Models** removes them; the models picked above always stay. A deleted model downloads again if you pick it later. |
 | Updates | Check for updates automatically (daily, on by default), and optionally download and install them without asking. **Check Now** checks right away. Off in builds from Xcode. |
 | Launch at login | Starts Verbly when you log in. If macOS asks, approve it in System Settings > General > Login Items. |
-| Dictionary (second tab) | Words Whisper keeps getting wrong and what to type instead, for example `swift ui` → `SwiftUI` or `cooper netties` → `Kubernetes`. Matches whole words in any letter case. Leave the right side empty to delete a word, or the left side empty to only teach Whisper the spelling. |
-| Teach Whisper these words (Dictionary tab) | Gives Whisper the "Verbly types" words as a prompt before each dictation, so it spells them right more often. On by default. If Whisper copies the word list instead of hearing you, Verbly transcribes again without it. |
+| Dictionary (Settings sidebar) | Words Whisper keeps getting wrong and what to type instead, for example `swift ui` → `SwiftUI` or `cooper netties` → `Kubernetes`. Matches whole words in any letter case. Leave the right side empty to delete a word, or the left side empty to only teach Whisper the spelling. |
+| Teach Whisper these words (Dictionary) | Gives Whisper the "Verbly types" words as a prompt before each dictation, so it spells them right more often. On by default. If Whisper copies the word list instead of hearing you, Verbly transcribes again without it. |
 
 Verbly is English only: the language is forced to English, so even the multilingual large models output English.
 

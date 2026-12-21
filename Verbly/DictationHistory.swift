@@ -8,21 +8,27 @@ struct Dictation: Identifiable, Equatable {
 
     /// "14:05  Hello, this is a test of…" on one line, for the menu.
     var menuTitle: String {
-        let time = date.formatted(date: .omitted, time: .shortened)
+        "\(timeText)  \(preview)"
+    }
+
+    /// "14:05"
+    var timeText: String {
+        date.formatted(date: .omitted, time: .shortened)
+    }
+
+    /// The text on one line, cut after 50 characters.
+    var preview: String {
         let oneLine = text
             .split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
             .joined(separator: " ")
-        let preview: String
         if oneLine.isEmpty {
-            preview = "(line break)"
+            return "(line break)"
         } else if oneLine.count > 50 {
-            preview = String(oneLine.prefix(50)).trimmingCharacters(in: .whitespaces) + "…"
-        } else {
-            preview = oneLine
+            return String(oneLine.prefix(50)).trimmingCharacters(in: .whitespaces) + "…"
         }
-        return "\(time)  \(preview)"
+        return oneLine
     }
 }
 

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The floating pill. Small and dark, like a Dynamic Island at the bottom of the screen:
+/// The floating pill. Small dark glass, like a Dynamic Island at the bottom of the screen:
 /// a live waveform while recording (with a lock in hands-free mode), then soft pulsing
 /// dots while Verbly transcribes and polishes the text. A pencil marks a voice edit.
 /// With streaming transcription on, the words heard so far run beside the waveform.
@@ -14,12 +14,9 @@ struct PillView: View {
         content
             .padding(.horizontal, 14)
             .frame(height: 36)
-            .background(
-                Capsule()
-                    .fill(Color.black.opacity(0.88))
-                    .overlay(Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 0.5))
-                    .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
-            )
+            // Dark Liquid Glass on macOS 26 (a dark blur before). Tinted well towards black,
+            // so the white waveform stays readable over a white page too.
+            .darkGlass(in: Capsule(), tint: 0.6, shadow: true)
             .environment(\.colorScheme, .dark) // white content on the dark capsule, in light mode too
             .animation(.spring(response: 0.35, dampingFraction: 0.8), value: phase)
             .scaleEffect(presence.visible ? 1 : 0.6, anchor: .bottom)
