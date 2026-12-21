@@ -185,7 +185,13 @@ actor LLMCleaner {
         }
         messages.append(.user(Self.userTurn(text, style: style)))
 
-        return await withTaskGroup(of: String?.self) { group in
+        return await Self.respond(session, to: messages, timeout: timeout)
+    }
+
+    /// The model's answer, or nil if it takes longer than `timeout`.
+    private static func respond(_ session: ChatSession, to messages: [MLXLMCommon.Chat.Message],
+                                timeout: TimeInterval) async -> String? {
+        await withTaskGroup(of: String?.self) { group in
             group.addTask { try? await session.respond(to: messages) }
             group.addTask {
                 try? await Task.sleep(for: .seconds(timeout))
@@ -195,6 +201,31 @@ actor LLMCleaner {
             group.cancelAll() // stops the generation if the timer won
             return first
         }
+    }
+
+    // MARK: Voice edit
+
+    /// Rewrites `text` (the selection) the way the spoken `instruction` asks: "make it
+    /// shorter", "more formal", "bullet points". Returns nil if the model is not ready, too
+    /// slow, or answered instead of editing (see `EditGuard`). The prompt is in VoiceEdit.swift.
+    func edit(_ text: String, instruction: String, timeout: TimeInterval = 30) async -> String? {
+        guard let container else { return nil }
+
+        var parameters = GenerateParameters()
+        parameters.temperature = 0
+        // Room for a longer version ("add more detail"), but a runaway answer is still cut short.
+        parameters.maxTokens = min(4_096, text.count / 2 + 256)
+
+        let session = ChatSession(container, instructions: VoiceEdit.instructions, generateParameters: parameters)
+        var messages: [MLXLMCommon.Chat.Message] = []
+        for example in VoiceEdit.examples {
+            messages.append(.user(VoiceEdit.userTurn(text: example.text, instruction: example.instruction)))
+            messages.append(.assistant(example.edited))
+        }
+        messages.append(.user(VoiceEdit.userTurn(text: text, instruction: instruction)))
+
+        guard let output = await Self.respond(session, to: messages, timeout: timeout) else { return nil }
+        return EditGuard.accept(output, for: text)
     }
 
     // MARK: Offline loading

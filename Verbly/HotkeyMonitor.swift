@@ -24,9 +24,32 @@ struct PushToTalkKey: Equatable {
     static func with(id: String?) -> PushToTalkKey? {
         all.first { $0.id == id }
     }
+
+    /// The voice edit key: the saved choice, unless it is the dictation key (then the
+    /// default). Right Command by default, or Right Option when Right Command dictates.
+    static func editKey(savedID: String?, dictationKey: PushToTalkKey) -> PushToTalkKey {
+        if let saved = with(id: savedID), saved != dictationKey { return saved }
+        return dictationKey == .rightCommand ? .rightOption : .rightCommand
+    }
 }
 
-/// Watches one modifier key system-wide and reports press and release.
+/// Which of the two keys was pressed: the push-to-talk key or the voice edit key.
+enum HotkeyRole {
+    case dictate, edit
+}
+
+/// Marks the key presses Verbly posts itself (Cmd+C, Cmd+V, Return), so the key tap
+/// never mistakes them for a shortcut typed while a key is held.
+enum SyntheticEvent {
+    static let marker: Int64 = 0x5665_726C // "Verl"
+
+    static func isOurs(_ event: CGEvent) -> Bool {
+        event.getIntegerValueField(.eventSourceUserData) == marker
+    }
+}
+
+/// Watches the push-to-talk key (and the voice edit key, if on) system-wide and reports
+/// press and release. Only one of them counts at a time: the first one pressed.
 ///
 /// Modifier keys (Option, Fn, Control) do not produce normal key-down events. They
 /// produce `flagsChanged` events, so we listen for those with a `CGEventTap`.
@@ -40,8 +63,8 @@ struct PushToTalkKey: Equatable {
 /// Verbly never sees your typing while the key is up, except for Esc in hands-free mode
 /// (`watchesEscape`), where other keys still go straight to the app.
 final class HotkeyMonitor {
-    var onPress: (() -> Void)?
-    var onRelease: (() -> Void)?
+    var onPress: ((HotkeyRole) -> Void)?
+    var onRelease: ((HotkeyRole) -> Void)?
     /// Esc was pressed while the key is held.
     var onCancel: (() -> Void)?
     /// Another key was pressed while the key is held: a shortcut, not a dictation.
@@ -50,7 +73,15 @@ final class HotkeyMonitor {
     /// Can be changed while the tap is running; the next key event uses the new key.
     var key: PushToTalkKey = .rightOption {
         didSet {
-            isDown = false
+            held = nil
+            updateKeyTap()
+        }
+    }
+
+    /// The voice edit key, or nil when voice edit is off. Never the same as `key`.
+    var editKey: PushToTalkKey? {
+        didSet {
+            held = nil
             updateKeyTap()
         }
     }
@@ -65,7 +96,9 @@ final class HotkeyMonitor {
     /// The second tap, for Esc and other keys. Exists only while the key is held.
     private var keyTap: CFMachPort?
     private var keySource: CFRunLoopSource?
-    private var isDown = false
+    /// The key that is held right now, and what it is for.
+    private var held: (key: PushToTalkKey, role: HotkeyRole)?
+    private var isDown: Bool { held != nil }
 
     private static let escapeKeyCode: Int64 = 53 // kVK_Escape
 
@@ -86,7 +119,7 @@ final class HotkeyMonitor {
         remove(tap, source)
         tap = nil
         source = nil
-        isDown = false
+        held = nil
     }
 
     deinit { stop() }
@@ -165,32 +198,43 @@ final class HotkeyMonitor {
     // MARK: Events (all on the main thread: both taps run on the main run loop)
 
     private func handleFlags(_ event: CGEvent) {
-        guard event.getIntegerValueField(.keyboardEventKeycode) == key.keyCode else { return }
-        let down = event.flags.contains(key.flag)
+        let code = event.getIntegerValueField(.keyboardEventKeycode)
 
-        if down && !isDown {
-            isDown = true
+        if let held {
+            // While one key is held, only its own release counts.
+            guard code == held.key.keyCode, !event.flags.contains(held.key.flag) else { return }
+            self.held = nil
             updateKeyTap()
-            DispatchQueue.main.async { self.onPress?() }
-        } else if !down && isDown {
-            isDown = false
-            updateKeyTap()
-            DispatchQueue.main.async { self.onRelease?() }
+            DispatchQueue.main.async { self.onRelease?(held.role) }
+            return
         }
+
+        let pressed: (key: PushToTalkKey, role: HotkeyRole)
+        if code == key.keyCode {
+            pressed = (key, .dictate)
+        } else if let editKey, code == editKey.keyCode {
+            pressed = (editKey, .edit)
+        } else {
+            return
+        }
+        guard event.flags.contains(pressed.key.flag) else { return }
+        held = pressed
+        updateKeyTap()
+        DispatchQueue.main.async { self.onPress?(pressed.role) }
     }
 
     /// While a tap was turned off, its events were lost. If that included the key's release,
     /// Verbly would think the key is still held and keep listening. Ask the keyboard instead.
     private func resyncKey() {
-        guard isDown, !CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(key.keyCode)) else { return }
-        isDown = false
+        guard let held, !CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(held.key.keyCode)) else { return }
+        self.held = nil
         updateKeyTap()
-        DispatchQueue.main.async { self.onRelease?() }
+        DispatchQueue.main.async { self.onRelease?(held.role) }
     }
 
     /// Returns nil to keep the event from the app (only Esc), or the event to pass it on.
     private func handleKey(_ type: CGEventType, _ event: CGEvent) -> Unmanaged<CGEvent>? {
-        guard isDown || watchesEscape else { return Unmanaged.passUnretained(event) }
+        guard isDown || watchesEscape, !SyntheticEvent.isOurs(event) else { return Unmanaged.passUnretained(event) }
 
         if event.getIntegerValueField(.keyboardEventKeycode) == Self.escapeKeyCode {
             if type == .keyDown, event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {

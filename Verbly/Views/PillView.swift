@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The floating pill. Small and dark, like a Dynamic Island at the bottom of the screen:
 /// a live waveform while recording (with a lock in hands-free mode), then soft pulsing
-/// dots while Verbly transcribes and polishes the text.
+/// dots while Verbly transcribes and polishes the text. A pencil marks a voice edit.
 struct PillView: View {
     @ObservedObject var controller: DictationController
     @ObservedObject var levels: AudioLevels
@@ -29,22 +29,33 @@ struct PillView: View {
 
     /// What the pill shows. Changes are animated.
     private enum Phase: Equatable {
-        case listening(locked: Bool), transcribing, polishing, none
+        case listening(locked: Bool, editing: Bool), transcribing, polishing(editing: Bool)
+        case notice(String), none
     }
 
     private var phase: Phase {
         switch controller.state {
-        case .recording:    return .listening(locked: controller.recordingMode == .locked)
-        case .transcribing: return controller.isPolishing ? .polishing : .transcribing
-        default:            return .none
+        case .recording:
+            return .listening(locked: controller.recordingMode == .locked, editing: controller.isEditing)
+        case .transcribing:
+            return controller.isPolishing ? .polishing(editing: controller.isEditing) : .transcribing
+        default:
+            if let notice = controller.pillNotice { return .notice(notice) }
+            return .none
         }
     }
 
     @ViewBuilder
     private var content: some View {
         switch phase {
-        case .listening(let locked):
+        case .listening(let locked, let editing):
             HStack(spacing: 8) {
+                if editing {
+                    Image(systemName: "pencil")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .transition(.scale.combined(with: .opacity))
+                }
                 if locked {
                     Image(systemName: "lock.fill")
                         .font(.system(size: 10, weight: .semibold))
@@ -58,9 +69,9 @@ struct PillView: View {
             PulsingDots()
                 .frame(width: 60)
                 .transition(.opacity)
-        case .polishing:
+        case .polishing(let editing):
             HStack(spacing: 6) {
-                Image(systemName: "sparkles")
+                Image(systemName: editing ? "pencil" : "sparkles")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.9))
                     .symbolEffect(.pulse)
@@ -68,6 +79,13 @@ struct PillView: View {
             }
             .frame(width: 60)
             .transition(.opacity)
+        case .notice(let text):
+            Text(text)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.white.opacity(0.9))
+                .lineLimit(1)
+                .fixedSize()
+                .transition(.opacity)
         case .none:
             Color.clear.frame(width: 60, height: 1)
         }

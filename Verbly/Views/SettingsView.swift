@@ -1,7 +1,7 @@
 import ServiceManagement
 import SwiftUI
 
-/// Settings, in two tabs: General (mic, key, AI cleanup, model, launch at login) and Dictionary.
+/// Settings, in two tabs: General (mic, key, AI cleanup, voice edit, model, launch at login) and Dictionary.
 struct SettingsView: View {
     @ObservedObject var controller: DictationController
     @ObservedObject private var microphones: Microphones
@@ -129,18 +129,45 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
-                if aiCleanup {
+                // Voice edit uses the same model, so the picker stays while either is on.
+                if aiCleanup || controller.voiceEditEnabled {
                     Picker("Model", selection: cleanupModelBinding) {
                         ForEach(CleanupModel.all) { model in
                             Text(model.title).tag(model.id)
                         }
                     }
                     cleanupStatusView
+                }
 
+                if aiCleanup {
                     Toggle("Match the app's style", isOn: $appStyles)
                     Text("Casual in Messages and Slack, polite in Mail, exact code names in Xcode and Terminal.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+            }
+
+            Section("Voice edit") {
+                Toggle("Edit selected text by voice", isOn: voiceEditBinding)
+                Text("Select text in any app, hold the edit key and say what to change: \"make it shorter\", \"more formal\", \"turn this into bullet points\", \"translate to Spanish\". The AI model above rewrites it in place, on your Mac.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                if controller.voiceEditEnabled {
+                    Picker("Edit key", selection: editKeyBinding) {
+                        ForEach(PushToTalkKey.all, id: \.id) { key in
+                            Text(key.name).tag(key.id)
+                        }
+                    }
+                    .disabled(controller.state == .recording)
+                    Text("Picking the push-to-talk key swaps the two. Double-tap for hands-free and Esc to cancel work here too. Undo with Cmd+Z.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if controller.voiceEditKey == .fn {
+                        Text("Also set System Settings > Keyboard > \"Press 🌐 key to\" > Do Nothing, or Fn opens the emoji picker too.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
 
@@ -368,7 +395,7 @@ struct SettingsView: View {
         case .loading:
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text("Loading the model. Dictation works meanwhile, without AI cleanup.")
+                Text("Loading the model. Dictation works meanwhile, without AI cleanup or voice edit.")
             }
             .font(.caption)
         case .ready:
@@ -392,6 +419,22 @@ struct SettingsView: View {
         Binding(
             get: { aiCleanup },
             set: { controller.setAICleanup($0) } // saves it, which updates @AppStorage too
+        )
+    }
+
+    private var voiceEditBinding: Binding<Bool> {
+        Binding(
+            get: { controller.voiceEditEnabled },
+            set: { controller.setVoiceEdit($0) }
+        )
+    }
+
+    private var editKeyBinding: Binding<String> {
+        Binding(
+            get: { controller.voiceEditKey.id },
+            set: { id in
+                if let key = PushToTalkKey.with(id: id) { controller.setVoiceEditKey(key) }
+            }
         )
     }
 
