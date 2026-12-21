@@ -1,4 +1,5 @@
 import Foundation
+@testable import Verbly
 
 /// Messy dictations for the AI cleanup test set (CleanupEvalTests, scripts/eval-cleanup.sh).
 ///
