@@ -30,6 +30,15 @@ xattr -dr com.apple.quarantine /Applications/Verbly.app
 
 Then continue with [First launch](#first-launch).
 
+**With Homebrew:**
+
+```bash
+brew install --cask patrikpavlin/tap/verbly
+```
+
+Then open Verbly and click **Open Anyway** once, as in steps 2 and 3. `brew upgrade` keeps that approval.
+`brew uninstall --zap --cask verbly` removes Verbly with its settings and models.
+
 **Updating:** replace the app in Applications. If the hotkey or pasting stops working after an update,
 remove Verbly from Accessibility and Input Monitoring (minus button) and add it again.
 
@@ -125,6 +134,7 @@ Open the menu bar icon > **Settings...**
 | Clean up with AI | Removes filler words and false starts and fixes punctuation with a small model on your Mac. On by default. Off frees its memory. |
 | AI model | Fast (Gemma 3 1B, about 0.7 GB, default) or Better (Llama 3.2 3B, about 1.8 GB, 16 GB of memory recommended). |
 | Match the app's style | Casual tone in Messages, Slack and WhatsApp, polite in Mail, exact code names in Xcode and terminals. The list is in `AppStyles.swift`. |
+| Storage | Lists the speech and AI models you downloaded but no longer use, with their size. **Delete Unused Models** removes them; the models picked above always stay. A deleted model downloads again if you pick it later. |
 | Launch at login | Starts Verbly when you log in. If macOS asks, approve it in System Settings > General > Login Items. |
 | Dictionary (second tab) | Words Whisper keeps getting wrong and what to type instead, for example `swift ui` → `SwiftUI` or `cooper netties` → `Kubernetes`. Matches whole words in any letter case. Leave the right side empty to delete a word, or the left side empty to only teach Whisper the spelling. |
 | Teach Whisper these words (Dictionary tab) | Gives Whisper the "Verbly types" words as a prompt before each dictation, so it spells them right more often. On by default. If Whisper copies the word list instead of hearing you, Verbly transcribes again without it. |
@@ -155,9 +165,34 @@ so for daily use copy `Verbly.app` to `/Applications` (Product > Show Build Fold
 | AI cleanup changed nothing | It only runs on 3 words or more, and it keeps your text whenever its result does not look like a cleaned copy (for example if it tried to answer a question). That is on purpose. |
 | AI cleanup is slow | Pick the Fast model. Verbly waits at most 5 seconds and then pastes the text without AI cleanup. |
 | Build error about Metal or `metal` not found | Install the Metal Toolchain: `xcodebuild -downloadComponent MetalToolchain`. |
+| Disk is full after building and trying models | Settings > Storage > **Delete Unused Models**, or `scripts/cleanup.sh` (see [Free disk space](#free-disk-space)). |
 | Build error "Macro ... must be enabled" | Click Trust & Enable on the macro prompt in Xcode's issue list, then build again. |
 | Mic works but text is empty | Hold the key longer than 0.3 s. Check the Xcode console or Console.app for errors. |
 | Slow transcription | Use a smaller model, or the `turbo` model on a Mac with 16 GB+ RAM. |
+
+## Free disk space
+
+Building Verbly and trying the models fills the disk quickly: the models are 0.1 to 1.8 GB each,
+Xcode's build folders a few GB, the Metal Toolchain about 0.9 GB. `scripts/cleanup.sh` shows what can go
+and asks before deleting each group:
+
+```bash
+scripts/cleanup.sh --dry-run
+scripts/cleanup.sh
+```
+
+The first line only shows the sizes. The second deletes, after asking: this repo's `build/` folder,
+Xcode's DerivedData for Verbly, and the speech and AI cleanup models that are not picked in Settings
+(also old copies from Murmur and from `~/Documents/huggingface`). Quit Verbly first, or the script skips the models.
+
+| Option | Also deletes |
+|---|---|
+| `--metal-toolchain` | Xcode's Metal Toolchain. Building Verbly needs it again (`scripts/build-release.sh` downloads it). |
+| `--all-models` | The models in use too. Verbly downloads them again on its next launch. |
+| `--xcode-caches` | DerivedData and the Swift package cache of all your Xcode projects. |
+| `--yes` | Nothing more, but does not ask. |
+
+Everything it deletes comes back when needed. In the app, Settings > Storage > **Delete Unused Models** does the model part.
 
 ## How it works
 

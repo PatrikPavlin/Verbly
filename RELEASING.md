@@ -103,5 +103,58 @@ To see what users see, download the `.dmg` from the release page in Safari, then
 - **Apple Developer Program ($99/year).** Developer ID signing and notarization remove the
   Open Anyway step too. Switching to it changes the signature once, so users grant the
   permissions one more time.
-- **Homebrew.** Possible later with your own tap (`homebrew-tap` repository) pointing at the
-  `.zip` or `.dmg`. Users still see the Open Anyway step.
+- **Homebrew.** See the Homebrew section below.
+
+## Homebrew
+
+People can install Verbly with
+
+```bash
+brew install --cask patrikpavlin/tap/verbly
+```
+
+The cask lives in a second repository, `PatrikPavlin/homebrew-tap` (Homebrew finds
+`patrikpavlin/tap` there). Its source is `homebrew/verbly.rb` in this repository, and the
+**Homebrew** workflow (`.github/workflows/homebrew.yml`) writes it into the tap with the new
+version and checksum every time you press **Publish release**. It runs on Linux, so it costs no
+Mac build minutes.
+
+### One time: create the tap
+
+1. Create a **public** repository named exactly `homebrew-tap`:
+   [github.com/new](https://github.com/new?name=homebrew-tap&visibility=public). Tick **Add a README file**.
+2. Make a token that may write to it: GitHub > Settings > Developer settings >
+   **Fine-grained tokens** > Generate new token. Repository access: **Only select repositories** >
+   `homebrew-tap`. Permissions: **Contents: Read and write**. Pick a long expiry (or none).
+3. In this repository: Settings > Secrets and variables > Actions > **New repository secret**,
+   name `HOMEBREW_TAP_TOKEN`, paste the token.
+
+Homebrew downloads the `.zip` from the release page, so **this repository must be public** too
+before `brew install` works for anyone.
+
+### Every release
+
+Nothing extra: publish the release and the workflow updates the tap within a minute
+(**Actions > Homebrew**). Without the secret, the run shows a warning and changes nothing.
+
+To write the cask for a release that already exists (for example the first one, published before
+the tap existed): **Actions > Homebrew > Run workflow**, version `0.1.0`. Or by hand on your Mac,
+from a clone of the tap next to this repository:
+
+```bash
+CASK_OUT=../homebrew-tap/Casks/verbly.rb scripts/update-homebrew-cask.sh 0.1.0
+```
+
+Then commit and push the tap.
+
+### Open Anyway and quarantine
+
+Homebrew marks everything it downloads as "downloaded from the internet", like Safari does, and it
+no longer has a `--no-quarantine` option. So Homebrew users also click **Open Anyway** once, in
+System Settings > Privacy & Security. The cask's caveats tell them.
+
+`brew upgrade` then keeps that approval: Homebrew passes it on to the new version when both are
+signed by the same certificate. That is one more reason to sign every release with
+**Verbly Release Signing**. An ad-hoc signed release asks for Open Anyway after every upgrade.
+
+`brew uninstall --zap --cask verbly` removes the app, its settings and its downloaded models.

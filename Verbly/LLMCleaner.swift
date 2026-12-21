@@ -34,6 +34,12 @@ struct CleanupModel: Identifiable, Equatable {
     static func with(id: String?) -> CleanupModel? {
         all.first { $0.id == id }
     }
+
+    /// The Hugging Face repo it is downloaded from, for example "mlx-community/gemma-3-1b-it-qat-4bit".
+    var repoID: String? {
+        if case .id(let id, _) = configuration.id { return id }
+        return nil
+    }
 }
 
 /// Where the cleanup model is, for the Settings window.

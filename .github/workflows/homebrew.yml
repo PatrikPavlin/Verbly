@@ -1,0 +1,82 @@
+name: Homebrew
+
+# Updates the Verbly cask in PatrikPavlin/homebrew-tap when a release is published, so
+# `brew upgrade` finds the new version. Runs on Linux, so it uses no Mac build minutes.
+#
+# Needs the secret HOMEBREW_TAP_TOKEN: a fine-grained token with "Contents: Read and write"
+# on PatrikPavlin/homebrew-tap only. Without it the run shows a warning and changes nothing.
+# See RELEASING.md > Homebrew.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to put in the cask, for example 0.1.0 (its release must have Verbly-<version>.zip)"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  cask:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Find the version
+        id: version
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version="${INPUT_VERSION:-$RELEASE_TAG}"
+          version="${version#v}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Check for the tap token
+        id: token
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [ -z "$TAP_TOKEN" ]; then
+            echo "::warning::No HOMEBREW_TAP_TOKEN secret, so the Homebrew cask was not updated. See RELEASING.md > Homebrew."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # gh can download from a private repository too, unlike Homebrew.
+      - name: Download the release .zip
+        if: steps.token.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: gh release download "v$VERSION" --pattern "Verbly-$VERSION.zip" --dir "$RUNNER_TEMP"
+
+      - name: Check out the tap
+        if: steps.token.outputs.ok == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: PatrikPavlin/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          path: tap
+
+      - name: Write the cask and push it
+        if: steps.token.outputs.ok == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          CASK_OUT=tap/Casks/verbly.rb scripts/update-homebrew-cask.sh "$VERSION" "$RUNNER_TEMP/Verbly-$VERSION.zip"
+          cp homebrew/tap-README.md tap/README.md
+          cd tap
+          git add Casks/verbly.rb README.md
+          if git diff --cached --quiet; then
+            echo "The cask already has version $VERSION."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Verbly $VERSION"
+          git push

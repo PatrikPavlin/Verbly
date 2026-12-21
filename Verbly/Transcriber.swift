@@ -204,10 +204,19 @@ actor Transcriber {
     /// Where each model was downloaded to, by model name. Saved after the model loaded once.
     static let savedFoldersKey = "modelFolders"   // also used by RenameMigration
 
-    private static func savedFolder(for model: String) -> URL? {
+    static func savedFolder(for model: String) -> URL? {
         let folders = UserDefaults.standard.dictionary(forKey: savedFoldersKey) as? [String: String]
         guard let path = folders?[model], FileManager.default.fileExists(atPath: path) else { return nil }
         return URL(fileURLWithPath: path, isDirectory: true)
+    }
+
+    /// Forgets saved folders that are gone, for example after Settings deleted unused models.
+    static func forgetMissingFolders() {
+        guard let folders = UserDefaults.standard.dictionary(forKey: savedFoldersKey) as? [String: String] else { return }
+        let existing = folders.filter { FileManager.default.fileExists(atPath: $0.value) }
+        if existing.count != folders.count {
+            UserDefaults.standard.set(existing, forKey: savedFoldersKey)
+        }
     }
 
     private static func saveFolder(_ folder: URL, for model: String) {
@@ -216,7 +225,7 @@ actor Transcriber {
         UserDefaults.standard.set(folders, forKey: savedFoldersKey)
     }
 
-    /// ~/Library/Application Support/Verbly/Models
+    /// ~/Library/Application Support/Verbly/Models (ModelStorage looks there too)
     private static func modelsFolder() throws -> URL {
         let support = try FileManager.default.url(for: .applicationSupportDirectory,
                                                   in: .userDomainMask,
