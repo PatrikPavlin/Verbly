@@ -61,6 +61,7 @@ jobs:
       - name: Build and run the tests
         run: |
           set -o pipefail
+          mkdir -p build
           xcodebuild test \
             -project Verbly.xcodeproj \
             -scheme Verbly \
