@@ -27,7 +27,7 @@ enum CleanupChunker {
     /// Texts up to this many words are cleaned in one go, as before.
     static let singleLimit = 45
     /// About how many words go in one piece of a longer text.
-    static let target = 35
+    static let target = 30
 
     static func split(_ text: String, target: Int = Self.target, singleLimit: Int = Self.singleLimit) -> [Piece] {
         guard wordCount(text) > singleLimit else { return [Piece(text: text, separator: "")] }
@@ -109,9 +109,10 @@ enum CleanupChunker {
         return result
     }
 
-    /// Openers of a sentence that corrects the one before it.
+    /// Openers of a sentence that corrects the one before it. Not "I mean": that more often
+    /// starts a new thought ("I mean, it's not a big deal"), and glued long pieces together.
     private static let correctionOpeners = [
-        "no", "nope", "wait", "sorry", "actually", "i mean", "or rather", "rather",
+        "no", "nope", "wait", "sorry", "actually", "or rather", "rather",
         "correction", "scratch that", "make that", "not", "oops",
     ]
 

@@ -428,6 +428,14 @@ enum CleanupGuard {
             text = text.replacingOccurrences(of: #"\b(\d+)\.0\b"#, with: "$1", options: .regularExpression)
         }
 
+        // A dictation that ends in a question still ends in one: small models sometimes
+        // turn "so can you remind me on Friday?" into a full stop. (An answer is still caught
+        // by the new-words check.)
+        if input.hasSuffix("?"), !text.hasSuffix("?") {
+            if text.hasSuffix(".") { text.removeLast() }
+            if text.last?.isLetter == true || text.last?.isNumber == true { text += "?" }
+        }
+
         // "1. Some sentence." on a single line is not a list, so drop the number.
         if !text.contains("\n"), input.first?.isNumber != true {
             text = text.replacingOccurrences(of: #"^\d+[.)]\s+"#, with: "", options: .regularExpression)
@@ -494,9 +502,10 @@ enum CleanupGuard {
         }
 
         // Almost every output word must come from the input. An answer ("Paris") or a
-        // poem brings new words. Allow 1 in 10 for fixes like "gonna" -> "going to".
+        // poem brings new words. Small words (`freeWords`) do not count, and 1 in 10 others
+        // may be new, for fixes of words Whisper got slightly wrong.
         let known = Set(inWords)
-        let newWords = outWords.filter { !known.contains($0) }
+        let newWords = outWords.filter { !known.contains($0) && !freeWords.contains($0) }
         if newWords.count > outWords.count / 10 {
             return .rejected("new words: \(newWords.prefix(6).joined(separator: ", "))")
         }
@@ -514,6 +523,14 @@ enum CleanupGuard {
         "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
         "hundred", "thousand", "million", "billion", "percent", "dollars", "euros",
         "first", "second", "third", "fourth", "fifth", "point",
+    ]
+
+    /// Small words a cleanup may add without changing what was said: "thanks" -> "thank you",
+    /// "gonna" -> "going to", "wanna" -> "want to", a missing "the" or "is". An answer or a
+    /// poem still brings new content words, which are counted.
+    private static let freeWords: Set<String> = [
+        "a", "an", "the", "to", "of", "and", "is", "are", "am", "be", "it", "you", "i", "we",
+        "going", "want", "got", "thank", "have", "has", "will", "do",
     ]
 
     /// Lowercased words without numbers, so "three" -> "3" and list numbering do not count.

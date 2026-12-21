@@ -27,6 +27,26 @@ final class CleanerTests: XCTestCase {
         XCTAssertEqual(Cleaner.basic("if you know the way, tell me"), "If you know the way, tell me")
     }
 
+    func testFillersBetweenCommasKeepTheRightComma() {
+        XCTAssertEqual(Cleaner.basic("I went through them and, you know, most of it looks good"),
+                       "I went through them and most of it looks good")
+        XCTAssertEqual(Cleaner.basic("It is a bit too tight, like, we would need two more weeks"),
+                       "It is a bit too tight, we would need two more weeks")
+        XCTAssertEqual(Cleaner.basic("It's been, like, really cold"), "It's been really cold")
+        XCTAssertEqual(Cleaner.basic("so we have, like, 20,500 left."), "So we have 20,500 left.")
+        XCTAssertEqual(Cleaner.basic("I really like the new design, it looks like a magazine cover."),
+                       "I really like the new design, it looks like a magazine cover.")
+    }
+
+    func testRemovesSmallWordsSaidTwice() {
+        XCTAssertEqual(Cleaner.basic("What time does the, uh, the train leave?"), "What time does the train leave?")
+        XCTAssertEqual(Cleaner.basic("we still need to pay the, the electricity bill"),
+                       "We still need to pay the electricity bill")
+        XCTAssertEqual(Cleaner.basic("I, I think so"), "I think so")
+        XCTAssertEqual(Cleaner.basic("I know that that is true and he had had enough"),
+                       "I know that that is true and he had had enough")
+    }
+
     func testRemovesSoAtTheStart() {
         XCTAssertEqual(Cleaner.basic("So, I was thinking"), "I was thinking")
         XCTAssertEqual(Cleaner.basic("You know, it works"), "It works")

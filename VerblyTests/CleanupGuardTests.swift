@@ -48,4 +48,26 @@ final class CleanupGuardTests: XCTestCase {
         XCTAssertEqual(CleanupGuard.check("The capital is Paris.", for: "what is the capital of France?"),
                        .rejected("question mark lost"))
     }
+
+    func testSmallAddedWordsAreFine() {
+        // From the first real-model test run: thrown away for "new words: thank, you".
+        XCTAssertEqual(CleanupGuard.accept("Thank you for the notes from yesterday.",
+                                           for: "thanks for the, the notes from yesterday."),
+                       "Thank you for the notes from yesterday.")
+        XCTAssertEqual(CleanupGuard.accept("I'm going to be 10 minutes late.", for: "I'm gonna be 10 minutes late."),
+                       "I'm going to be 10 minutes late.")
+    }
+
+    func testTidyKeepsTheQuestionMarkAtTheEnd() {
+        let input = "Also, we still need to pay the electricity bill, so can you remind me on Friday?"
+        let output = CleanupGuard.tidy("Also, we still need to pay the electricity bill, so can you remind me on Friday.", for: input)
+        XCTAssertEqual(output, input)
+        XCTAssertEqual(CleanupGuard.accept(output, for: input), input)
+    }
+
+    func testAnAnswerToAQuestionIsStillRejected() {
+        let input = "what is the capital of France?"
+        let tidied = CleanupGuard.tidy("The capital of France is Paris.", for: input)
+        XCTAssertNil(CleanupGuard.accept(tidied, for: input))
+    }
 }

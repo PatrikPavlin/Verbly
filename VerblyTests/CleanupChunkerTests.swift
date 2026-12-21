@@ -15,7 +15,8 @@ final class CleanupChunkerTests: XCTestCase {
         let pieces = CleanupChunker.split(text)
         XCTAssertEqual(pieces, [
             Piece(text: "I was thinking that we could maybe move the team lunch to next week, because half of the people are away on Friday.", separator: " "),
-            Piece(text: "Let's book the Italian place for 12, no wait for 1 o'clock, and I can send everyone a calendar invite tonight. Do you think we should also invite the new designers from the Berlin office?", separator: ""),
+            Piece(text: "Let's book the Italian place for 12, no wait for 1 o'clock, and I can send everyone a calendar invite tonight.", separator: " "),
+            Piece(text: "Do you think we should also invite the new designers from the Berlin office?", separator: ""),
         ])
         XCTAssertEqual(CleanupChunker.join(pieces), text)
     }
