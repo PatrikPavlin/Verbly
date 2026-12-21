@@ -1,7 +1,7 @@
 import ServiceManagement
 import SwiftUI
 
-/// Settings, in two tabs: General (key, model, launch at login) and Dictionary.
+/// Settings, in two tabs: General (key, AI cleanup, model, launch at login) and Dictionary.
 struct SettingsView: View {
     @ObservedObject var controller: DictationController
 
@@ -10,6 +10,12 @@ struct SettingsView: View {
     @State private var loginItemStatus: SMAppService.Status = .notRegistered
     @State private var loginItemError: String?
 
+    @AppStorage(SettingsKey.playSounds) private var playSounds = true
+    @AppStorage(SettingsKey.voiceCommands) private var voiceCommands = true
+    @AppStorage(SettingsKey.appStyles) private var appStyles = true
+    @AppStorage(SettingsKey.handsFree) private var handsFree = true
+    @AppStorage(SettingsKey.aiCleanup) private var aiCleanup = true
+
     var body: some View {
         TabView {
             general
@@ -17,7 +23,7 @@ struct SettingsView: View {
             DictionarySettingsView(dictionary: controller.dictionary)
                 .tabItem { Label("Dictionary", systemImage: "character.book.closed") }
         }
-        .frame(width: 480, height: 460)
+        .frame(width: 480, height: 640)
     }
 
     private var general: some View {
@@ -32,6 +38,43 @@ struct SettingsView: View {
 
                 if controller.pushToTalkKey == .fn {
                     Text("Also set System Settings > Keyboard > \"Press 🌐 key to\" > Do Nothing, or Fn opens the emoji picker too.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Text("Press Esc while holding the key to cancel. Pressing any other key (a shortcut such as Option+arrow) cancels quietly.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Toggle("Double-tap for hands-free", isOn: $handsFree)
+                Text("Double-tap the key to keep listening without holding it. Press it again to stop.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Toggle("Play sounds", isOn: $playSounds)
+
+                Toggle("Voice commands", isOn: $voiceCommands)
+                Text("Say \"new line\" or \"new paragraph\". Turn off if you need to type those words.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("AI cleanup") {
+                Toggle("Clean up with AI", isOn: aiCleanupBinding)
+                Text("A small language model on your Mac removes filler words and false starts and fixes punctuation. It never answers what you say, and nothing leaves your Mac.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                if aiCleanup {
+                    Picker("Model", selection: cleanupModelBinding) {
+                        ForEach(CleanupModel.all) { model in
+                            Text(model.title).tag(model.id)
+                        }
+                    }
+                    cleanupStatusView
+
+                    Toggle("Match the app's style", isOn: $appStyles)
+                    Text("Casual in Messages and Slack, polite in Mail, exact code names in Xcode and Terminal.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -101,7 +144,56 @@ struct SettingsView: View {
         }
     }
 
+    @ViewBuilder
+    private var cleanupStatusView: some View {
+        switch controller.cleanupStatus {
+        case .off:
+            EmptyView()
+        case .downloading(let fraction):
+            ProgressView(value: fraction) {
+                Text("Downloading \(controller.cleanupModel.title)")
+            } currentValueLabel: {
+                Text("\(Int(fraction * 100))%")
+            }
+            .font(.caption)
+        case .loading:
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Loading the model. Dictation works meanwhile, without AI cleanup.")
+            }
+            .font(.caption)
+        case .ready:
+            Label(controller.cleanupModel.detail, systemImage: "checkmark.circle.fill")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        case .failed(let message):
+            HStack {
+                Text("Could not load the model: \(message)")
+                    .foregroundStyle(.red)
+                Spacer()
+                Button("Try Again") { controller.loadCleanupModel() }
+            }
+            .font(.caption)
+        }
+    }
+
     // MARK: Bindings that go through the controller, so changes are saved and applied
+
+    private var aiCleanupBinding: Binding<Bool> {
+        Binding(
+            get: { aiCleanup },
+            set: { controller.setAICleanup($0) } // saves it, which updates @AppStorage too
+        )
+    }
+
+    private var cleanupModelBinding: Binding<String> {
+        Binding(
+            get: { controller.cleanupModel.id },
+            set: { id in
+                if let model = CleanupModel.with(id: id) { controller.setCleanupModel(model) }
+            }
+        )
+    }
 
     private var keyBinding: Binding<String> {
         Binding(

@@ -25,15 +25,30 @@ struct MenuView: View {
             Text(message)
             Button("Try again") { controller.start() }
         case .recording:
-            Text("Listening... release \(controller.pushToTalkKey.name) to stop")
+            if controller.recordingMode == .locked {
+                Text("Listening hands-free... press \(controller.pushToTalkKey.name) to stop, Esc to cancel")
+            } else {
+                Text("Listening... release \(controller.pushToTalkKey.name) to stop, Esc to cancel")
+            }
         case .transcribing:
-            Text("Transcribing...")
+            Text(controller.isPolishing ? "Polishing..." : "Transcribing...")
         case .idle:
-            Text("Hold \(controller.pushToTalkKey.name) to dictate")
+            Text("Hold \(controller.pushToTalkKey.name) to dictate, double-tap for hands-free")
         }
 
         if let lastError = controller.lastError {
             Text(lastError)
+        }
+
+        if !controller.history.items.isEmpty {
+            Menu("Recent Dictations") {
+                Text("Click one to copy it, then paste with Cmd+V")
+                ForEach(controller.history.items) { dictation in
+                    Button(dictation.menuTitle) { controller.copyToClipboard(dictation) }
+                }
+                Divider()
+                Button("Clear History") { controller.clearHistory() }
+            }
         }
 
         Divider()

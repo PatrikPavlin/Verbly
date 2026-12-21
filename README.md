@@ -4,9 +4,12 @@ Free, open-source, fully offline voice dictation for macOS (English).
 
 Hold a key, talk, release the key, and the text appears in whatever app you are using.
 Everything runs on your Mac with [WhisperKit](https://github.com/argmaxinc/argmax-oss-swift)
-(Whisper on Core ML). There is no cloud, no account and no subscription.
+(Whisper on Core ML), and a small language model on [MLX](https://github.com/ml-explore/mlx-swift-lm)
+tidies up what you said: no "um", no false starts, proper punctuation.
+There is no cloud, no account and no subscription.
 
-> Status: MVP (hotkey, recording, on-device Whisper, paste, menu bar, floating pill, settings, custom dictionary).
+> Status: MVP (hotkey, recording, on-device Whisper, AI cleanup, hands-free mode, per-app tone, paste, menu bar,
+> floating pill, settings, custom dictionary, sounds, cancel, voice commands, dictation history).
 
 ## Install
 
@@ -36,7 +39,8 @@ You need:
 
 - Apple Silicon Mac (M1 or newer)
 - macOS 14 (Sonoma) or newer
-- Xcode 16 or newer
+- Xcode 26 or newer, with its Metal Toolchain (MLX compiles Metal shaders):
+  `xcodebuild -downloadComponent MetalToolchain`, or Xcode > Settings > Components
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`
 
 ```bash
@@ -59,7 +63,8 @@ To find your team ID, open Xcode > Settings > Accounts, select your Apple ID and
 (a free "Personal Team" is enough). It is a 10-character code such as `A1B2C3D4E5`.
 Set the team in `Local.xcconfig`, not in Xcode's Signing tab: `xcodegen` overwrites the project file.
 
-The first build takes a few minutes while Xcode compiles WhisperKit.
+The first build takes a few minutes while Xcode compiles WhisperKit and MLX.
+Xcode asks you to **Trust & Enable** the `MLXHuggingFace` macros once. Click it, then build again.
 
 ## First launch
 
@@ -71,14 +76,28 @@ The first build takes a few minutes while Xcode compiles WhisperKit.
    is downloaded (to `~/Library/Application Support/Murmur/Models`) and compiled for the Neural Engine.
    This happens once per model. After that, Murmur needs no internet connection.
 5. Open Notes or any text field, **hold Right Option, say a sentence, release**. The text is pasted.
+6. In the background, Murmur also downloads the AI cleanup model (about 0.7 GB, once, to
+   `~/.cache/huggingface/hub`). Until it is ready, dictation works without AI cleanup.
+   Settings shows the progress.
+
+## Everyday use
+
+| To | Do this |
+|---|---|
+| Dictate | Hold the push-to-talk key (Right Option by default), talk, release. A soft click marks start and stop. |
+| Dictate hands-free | **Double-tap** the key. A lock shows in the pill; talk as long as you like, then press the key once to finish. |
+| Cancel | Press **Esc** while still holding the key (or any time in hands-free mode). Nothing is pasted, and the app you are in does not get the Esc. |
+| Start a new line or paragraph | Say **"new line"** or **"new paragraph"**. |
+| Get back lost text | Menu bar icon > **Recent Dictations**, click one to copy it, then paste with Cmd+V. It keeps the last 20, in memory only, so they are gone when Murmur quits. |
+| Use a shortcut with the same key | Just use it. Pressing another key while holding the push-to-talk key (Option+arrow, Option+e for accents) cancels the dictation quietly. |
 
 ## Why each permission is needed
 
 | Permission | Why |
 |---|---|
 | Microphone | Records your voice, only while you hold the key. |
-| Input Monitoring | Sees when the push-to-talk key goes down and up. Murmur only listens to modifier keys and never blocks or records your typing. |
-| Accessibility | Sends the Cmd+V keystroke that pastes the text. |
+| Input Monitoring | Sees when the push-to-talk key goes down and up. Only while you hold that key, Murmur also sees other key presses, to notice Esc (cancel) or a shortcut. It never records your typing. |
+| Accessibility | Sends the Cmd+V keystroke that pastes the text, and keeps the Esc that cancels a dictation away from the app you are in. |
 
 Murmur puts the text on the clipboard, presses Cmd+V, then puts your previous clipboard back.
 
@@ -90,6 +109,12 @@ Open the menu bar icon > **Settings...**
 |---|---|
 | Push-to-talk key | Right Option (default), Right Command, Right Control or Fn. Takes effect right away. |
 | Speech model | Base (default, fast), Small, Large v3 (most accurate, recommended) or Large v3 Turbo (fastest large model, 16 GB+ memory). A new model is downloaded the first time you pick it; the old one keeps working until it is ready. |
+| Play sounds | A soft click when recording starts and stops, another sound when you cancel. On by default. |
+| Double-tap for hands-free | Double-tap the key to keep listening without holding it. On by default. |
+| Voice commands | Turns "new line" and "new paragraph" into line breaks. On by default. Turn it off if you need to type those words. |
+| Clean up with AI | Removes filler words and false starts and fixes punctuation with a small model on your Mac. On by default. Off frees its memory. |
+| AI model | Fast (Gemma 3 1B, about 0.7 GB, default) or Better (Llama 3.2 3B, about 1.8 GB, 16 GB of memory recommended). |
+| Match the app's style | Casual tone in Messages, Slack and WhatsApp, polite in Mail, exact code names in Xcode and terminals. The list is in `AppStyles.swift`. |
 | Launch at login | Starts Murmur when you log in. If macOS asks, approve it in System Settings > General > Login Items. |
 | Dictionary (second tab) | Words Whisper keeps getting wrong and what to type instead, for example `swift ui` → `SwiftUI` or `cooper netties` → `Kubernetes`. Matches whole words in any letter case. Leave the right side empty to delete a word. |
 
@@ -112,15 +137,22 @@ so for daily use copy `Murmur.app` to `/Applications` (Product > Show Build Fold
 | First run takes minutes | Model download and Core ML compile. Only once per model. |
 | Download percentage stays on one number | The percentage counts files, not bytes, and one file holds most of the model. Wait, it is still downloading. |
 | A name or word is always spelled wrong | Add it in Settings > Dictionary. |
+| A click plays when you use Right Option in shortcuts | The key starts a recording before Murmur can tell it is a shortcut. Turn off Play sounds, or pick another push-to-talk key. |
+| "New line" is typed as a line break when you wanted the words | Turn off Settings > Voice commands. |
+| Esc does not cancel | Accessibility is not granted. |
 | Output says "Thank you." on silence | Raise the silence threshold in `Transcriber.swift` (`0.003` to `0.006`). |
+| AI cleanup changed nothing | It only runs on 3 words or more, and it keeps your text whenever its result does not look like a cleaned copy (for example if it tried to answer a question). That is on purpose. |
+| AI cleanup is slow | Pick the Fast model. Murmur waits at most 5 seconds and then pastes the text without AI cleanup. |
+| Build error about Metal or `metal` not found | Install the Metal Toolchain: `xcodebuild -downloadComponent MetalToolchain`. |
+| Build error "Macro ... must be enabled" | Click Trust & Enable on the macro prompt in Xcode's issue list, then build again. |
 | Mic works but text is empty | Hold the key longer than 0.3 s. Check the Xcode console or Console.app for errors. |
 | Slow transcription | Use a smaller model, or the `turbo` model on a Mac with 16 GB+ RAM. |
 
 ## How it works
 
 ```
-Hold key ──► Record mic ──► Release key ──► Whisper (on-device) ──► Cleanup ──► Dictionary ──► Paste into focused app
- (hotkey)   (AVAudioEngine)                  (WhisperKit)          (rules)     (your words)   (clipboard + Cmd+V)
+Hold key ──► Record mic ──► Release key ──► Whisper (on-device) ──► Cleanup ──► Voice commands ──► AI cleanup ──► Dictionary ──► Paste into focused app
+ (hotkey)   (AVAudioEngine)                  (WhisperKit)          (rules)     ("new line")       (MLX model)    (your words)   (clipboard + Cmd+V)
                  │
                  └──► waveform in a floating pill
 ```
@@ -130,11 +162,16 @@ Hold key ──► Record mic ──► Release key ──► Whisper (on-device
 | `MurmurApp.swift` | App entry, menu bar icon |
 | `DictationController.swift` | State machine that wires everything together |
 | `Permissions.swift` | Microphone, Accessibility and Input Monitoring checks and prompts |
-| `HotkeyMonitor.swift` | Global push-to-talk key (`CGEventTap`, listen only) |
+| `HotkeyMonitor.swift` | Global push-to-talk key (`CGEventTap`, listen only), plus Esc and shortcuts while it is held |
 | `AudioRecorder.swift` | Microphone to 16 kHz mono Float32 (`AVAudioEngine`, `AVAudioConverter`) |
 | `Transcriber.swift` | Audio to text with WhisperKit |
 | `Cleaner.swift` | Removes tags like `[BLANK_AUDIO]` and filler words, fixes spacing and capitalization |
-| `CustomDictionary.swift` | Your word replacements, applied after the cleaner |
+| `VoiceCommands.swift` | "new line" and "new paragraph" |
+| `LLMCleaner.swift` | AI cleanup with a small MLX model, plus `CleanupGuard`, which drops any result that is not a cleaned copy of what you said |
+| `AppStyles.swift` | The tone for each app (casual, email, code, notes) |
+| `CustomDictionary.swift` | Your word replacements, applied last |
+| `DictationHistory.swift` | The last 20 dictations for the menu |
+| `Sounds.swift` | Start, stop and cancel sounds |
 | `TextInserter.swift` | Clipboard + Cmd+V, then restores your clipboard |
 | `PillWindow.swift`, `SettingsWindow.swift`, `Views/` | Menu, settings, floating pill and waveform |
 
@@ -149,4 +186,6 @@ such as `v0.1.0` makes GitHub build it and create a draft release.
 
 ## License
 
-[MIT](LICENSE). WhisperKit and the Whisper models are MIT licensed too.
+[MIT](LICENSE). WhisperKit, the Whisper models and MLX are MIT licensed too. The AI cleanup models have their own
+licenses ([Gemma terms](https://ai.google.dev/gemma/terms), [Llama 3.2 license](https://www.llama.com/llama3_2/license/)); Murmur downloads them
+from Hugging Face on first use and does not ship them.
