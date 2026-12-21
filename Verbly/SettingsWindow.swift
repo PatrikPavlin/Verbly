@@ -20,7 +20,14 @@ final class SettingsWindow {
             w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
             w.titlebarAppearsTransparent = true
             w.titleVisibility = .hidden
-            w.isMovableByWindowBackground = true
+            w.titlebarSeparatorStyle = .none
+            // An empty toolbar makes the title bar taller, which moves the red, yellow and green
+            // buttons down into the sidebar's top corner instead of over its edge.
+            w.toolbar = NSToolbar(identifier: "VerblySettings")
+            w.toolbarStyle = .unified
+            // Not movable by its background: then every click on a SwiftUI button first waits
+            // to see if it is a window drag, which made clicks feel slow. Drag by the top instead.
+            w.isMovableByWindowBackground = false
             w.appearance = Theme.darkAppearance
             w.backgroundColor = NSColor(Theme.base)
             w.setContentSize(NSSize(width: 820, height: 640))

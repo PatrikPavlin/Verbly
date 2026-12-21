@@ -84,7 +84,7 @@ struct SettingsView: View {
                     paneContent
                 }
                 .padding(.horizontal, 28)
-                .padding(.top, 40)
+                .padding(.top, 52) // below the title bar, level with the sidebar's header
                 .padding(.bottom, 28)
                 .frame(maxWidth: 640, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -755,11 +755,11 @@ private struct SettingsSidebar: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .insetCard(cornerRadius: 10)
         }
-        .padding(.top, 44) // room for the close, minimise and zoom buttons
+        .padding(.top, 42) // the window buttons sit above, in the corner
         .padding(.horizontal, 10)
         .padding(.bottom, 10)
         .frame(maxHeight: .infinity, alignment: .top)
-        .darkGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), tint: 0.3, shadow: true)
+        .darkGlass(in: RoundedRectangle(cornerRadius: 16, style: .continuous), tint: 0.3, shadow: true)
     }
 }
 
