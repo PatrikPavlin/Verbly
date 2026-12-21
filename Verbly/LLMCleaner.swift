@@ -76,6 +76,10 @@ actor LLMCleaner {
     private var loadedID: String?
     /// The loaded model is TranslateGemma, which only translates.
     private var loadedTranslator = false
+    /// A cleanup session that has already read the instructions and the examples. Each
+    /// piece starts from a copy of it (`fork`), so the model reads only the new text instead
+    /// of the whole prompt again: a long dictation in 9 pieces took 26 s without it.
+    private var primed: ChatSession?
     /// The newest load request. An older load that finishes later is thrown away, so
     /// switching models quickly never leaves the wrong one loaded.
     private var request = UUID()
@@ -95,6 +99,7 @@ actor LLMCleaner {
         container = nil
         loadedID = nil
         loadedTranslator = false
+        primed = nil
 
         let progress = LoadProgressHandlers(
             download: { onProgress(.downloading($0.fractionCompleted)) },
@@ -138,6 +143,7 @@ actor LLMCleaner {
         container = nil
         loadedID = nil
         loadedTranslator = false
+        primed = nil
         Memory.clearCache() // give the freed model's memory back now
     }
 
@@ -270,7 +276,16 @@ actor LLMCleaner {
         // Room for the cleaned text plus a little, so a runaway answer is cut short.
         parameters.maxTokens = max(64, text.count / 2 + 64)
 
-        let session = ChatSession(container, instructions: Self.instructions, generateParameters: parameters)
+        // The prompt is the same every time up to the text itself, so a copy of a session
+        // that already read it skips straight to the new text. Each piece still gets a fresh
+        // conversation: nothing from one piece or dictation leaks into the next.
+        let session: ChatSession
+        if let primed {
+            session = await primed.fork(history: [])
+            session.generateParameters = parameters
+        } else {
+            session = ChatSession(container, instructions: Self.instructions, generateParameters: parameters)
+        }
         var messages: [MLXLMCommon.Chat.Message] = []
         for example in Self.examples {
             messages.append(.user(Self.userTurn(example.transcript, style: AppStyles.neutral)))
@@ -278,7 +293,11 @@ actor LLMCleaner {
         }
         messages.append(.user(Self.userTurn(text, style: style)))
 
-        return await Self.respond(session, to: messages, timeout: timeout)
+        let answer = await Self.respond(session, to: messages, timeout: timeout)
+        // A session that finished (not one cut off by the time limit) has a complete cache
+        // of the prompt, so it becomes the one later pieces copy.
+        if primed == nil, answer != nil, self.container === container { primed = session }
+        return answer
     }
 
     /// The model's answer, or nil if it takes longer than `timeout`.
@@ -504,6 +523,14 @@ enum CleanupGuard {
             return .rejected("lost words: \(dropped.sorted().prefix(6).joined(separator: ", "))")
         }
 
+        // A small model sometimes leaves out a whole phrase ("so we can walk everywhere") and
+        // keeps the rest, which the check above lets through. Words dropped right before a
+        // correction ("on Monday, no, sorry, on Wednesday") are fine; two others are not.
+        let unexplained = droppedWithoutCorrection(dropped, in: inWords)
+        if unexplained.count >= 2 {
+            return .rejected("left out: \(unexplained.prefix(6).joined(separator: ", "))")
+        }
+
         // Almost every output word must come from the input. An answer ("Paris") or a
         // poem brings new words. Small words (`freeWords`) do not count, and 1 in 10 others
         // may be new, for fixes of words Whisper got slightly wrong.
@@ -526,7 +553,24 @@ enum CleanupGuard {
         "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
         "hundred", "thousand", "million", "billion", "percent", "dollars", "euros",
         "first", "second", "third", "fourth", "fifth", "point",
+        "sorry", "thanks", "gonna", "wanna", "gotta", "kinda", "sorta", "alright",
     ]
+
+    /// Words that are only correction markers: "no, wait", "sorry", "actually", "I mean".
+    private static let correctionMarkers: Set<String> = [
+        "no", "nope", "wait", "sorry", "actually", "mean", "scratch", "rather", "correction", "oops",
+    ]
+
+    /// The `dropped` words that are not followed, within 6 words, by a correction marker,
+    /// in the order they were said.
+    private static func droppedWithoutCorrection(_ dropped: Set<String>, in inWords: [String]) -> [String] {
+        var result: [String] = []
+        for (index, word) in inWords.enumerated() where dropped.contains(word) && !result.contains(word) {
+            let after = inWords[(index + 1)..<min(inWords.count, index + 7)]
+            if !after.contains(where: correctionMarkers.contains) { result.append(word) }
+        }
+        return result
+    }
 
     /// Small words a cleanup may add without changing what was said: "thanks" -> "thank you",
     /// "gonna" -> "going to", "wanna" -> "want to", a missing "the" or "is". An answer or a

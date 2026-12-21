@@ -70,4 +70,20 @@ final class CleanupGuardTests: XCTestCase {
         let tidied = CleanupGuard.tidy("The capital of France is Paris.", for: input)
         XCTAssertNil(CleanupGuard.accept(tidied, for: input))
     }
+
+    func testALeftOutPhraseIsRejected() {
+        // From the 60 second voice test: the model left out "so we can walk everywhere".
+        let input = "The hotel is booked for five nights and it's right next to the old town, so we can walk everywhere."
+        XCTAssertEqual(CleanupGuard.check("The hotel is booked for five nights and it's right next to the old town.", for: input),
+                       .rejected("left out: walk, everywhere"))
+    }
+
+    func testWordsBeforeACorrectionMayGo() {
+        let input = "Send the invoice to Peter. No, wait, send it to Maja, she handles the payments now."
+        let output = "Send the invoice to Maja, she handles the payments now."
+        XCTAssertEqual(CleanupGuard.accept(output, for: input), output)
+        let input2 = "We go live on Monday, no, sorry, on Wednesday, because the payment page has bugs."
+        let output2 = "We go live on Wednesday, because the payment page has bugs."
+        XCTAssertEqual(CleanupGuard.accept(output2, for: input2), output2)
+    }
 }
