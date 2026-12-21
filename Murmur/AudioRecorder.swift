@@ -1,4 +1,6 @@
 import AVFoundation
+import AudioToolbox
+import CoreAudio
 
 /// Records the microphone as 16 kHz, mono, Float32 samples (the format Whisper wants).
 /// Your mic records at 44.1 or 48 kHz, so we convert on the fly.
@@ -9,7 +11,7 @@ final class AudioRecorder {
 
         var errorDescription: String? {
             switch self {
-            case .noInputDevice:   return "No microphone found. Connect one or pick an input in System Settings > Sound."
+            case .noInputDevice:   return "No microphone found. Connect one, or pick another in Murmur Settings > General > Microphone."
             case .converterFailed: return "Could not convert the microphone audio to 16 kHz."
             }
         }
@@ -25,6 +27,10 @@ final class AudioRecorder {
     /// Called with a 0...1 loudness value, for the waveform. Runs on the audio thread.
     var onLevel: ((Float) -> Void)?
 
+    /// The mic chosen in Settings, by its Core Audio UID. nil = the macOS default input.
+    /// If that mic is not connected, the macOS default input is used instead.
+    var microphoneUID: String?
+
     func start() throws {
         _ = stop() // in case a previous recording is still running
 
@@ -34,6 +40,8 @@ final class AudioRecorder {
         // (for example after plugging in a headset).
         let engine = AVAudioEngine()
         let input = engine.inputNode
+        // Must happen before reading the format, which depends on the device.
+        useChosenMicrophone(on: input)
         let inputFormat = input.outputFormat(forBus: 0)
 
         // With no input device the format is 0 Hz / 0 channels, and installTap would crash.
@@ -57,6 +65,23 @@ final class AudioRecorder {
             throw error
         }
         self.engine = engine
+    }
+
+    /// Points the engine's input at the mic chosen in Settings. AVAudioEngine always
+    /// starts on the macOS default input; on the Mac the device is a property of its audio unit.
+    private func useChosenMicrophone(on input: AVAudioInputNode) {
+        guard let uid = microphoneUID,
+              var deviceID = Microphones.deviceID(forUID: uid), // nil if it is unplugged
+              let unit = input.audioUnit
+        else { return }
+        let status = AudioUnitSetProperty(unit,
+                                          kAudioOutputUnitProperty_CurrentDevice,
+                                          kAudioUnitScope_Global, 0,
+                                          &deviceID,
+                                          UInt32(MemoryLayout<AudioDeviceID>.size))
+        if status != noErr {
+            NSLog("Murmur: could not switch to the chosen microphone (error \(status)), using the default input")
+        }
     }
 
     /// Stops recording and returns everything recorded since `start()`.

@@ -107,6 +107,7 @@ Open the menu bar icon > **Settings...**
 
 | Setting | Options |
 |---|---|
+| Microphone | System default (default, follows System Settings > Sound > Input) or a specific mic. If the chosen mic is unplugged, Murmur uses the default input until it is back. |
 | Push-to-talk key | Right Option (default), Right Command, Right Control or Fn. Takes effect right away. |
 | Speech model | Base (default, fast), Small, Large v3 (most accurate, recommended) or Large v3 Turbo (fastest large model, 16 GB+ memory). A new model is downloaded the first time you pick it; the old one keeps working until it is ready. |
 | Play sounds | A soft click when recording starts and stops, another sound when you cancel. On by default. |
@@ -116,7 +117,8 @@ Open the menu bar icon > **Settings...**
 | AI model | Fast (Gemma 3 1B, about 0.7 GB, default) or Better (Llama 3.2 3B, about 1.8 GB, 16 GB of memory recommended). |
 | Match the app's style | Casual tone in Messages, Slack and WhatsApp, polite in Mail, exact code names in Xcode and terminals. The list is in `AppStyles.swift`. |
 | Launch at login | Starts Murmur when you log in. If macOS asks, approve it in System Settings > General > Login Items. |
-| Dictionary (second tab) | Words Whisper keeps getting wrong and what to type instead, for example `swift ui` → `SwiftUI` or `cooper netties` → `Kubernetes`. Matches whole words in any letter case. Leave the right side empty to delete a word. |
+| Dictionary (second tab) | Words Whisper keeps getting wrong and what to type instead, for example `swift ui` → `SwiftUI` or `cooper netties` → `Kubernetes`. Matches whole words in any letter case. Leave the right side empty to delete a word, or the left side empty to only teach Whisper the spelling. |
+| Teach Whisper these words (Dictionary tab) | Gives Whisper the "Murmur types" words as a prompt before each dictation, so it spells them right more often. On by default. If Whisper copies the word list instead of hearing you, Murmur transcribes again without it. |
 
 Murmur is English only: the language is forced to English, so even the multilingual large models output English.
 
@@ -163,13 +165,14 @@ Hold key ──► Record mic ──► Release key ──► Whisper (on-device
 | `DictationController.swift` | State machine that wires everything together |
 | `Permissions.swift` | Microphone, Accessibility and Input Monitoring checks and prompts |
 | `HotkeyMonitor.swift` | Global push-to-talk key (`CGEventTap`, listen only), plus Esc and shortcuts while it is held |
-| `AudioRecorder.swift` | Microphone to 16 kHz mono Float32 (`AVAudioEngine`, `AVAudioConverter`) |
-| `Transcriber.swift` | Audio to text with WhisperKit |
+| `AudioRecorder.swift` | Microphone to 16 kHz mono Float32 (`AVAudioEngine`, `AVAudioConverter`), on the mic chosen in Settings |
+| `Microphones.swift` | Lists the Mac's microphones with Core Audio and follows plugging in and out |
+| `Transcriber.swift` | Audio to text with WhisperKit, with your dictionary words as a prompt |
 | `Cleaner.swift` | Removes tags like `[BLANK_AUDIO]` and filler words, fixes spacing and capitalization |
 | `VoiceCommands.swift` | "new line" and "new paragraph" |
 | `LLMCleaner.swift` | AI cleanup with a small MLX model, plus `CleanupGuard`, which drops any result that is not a cleaned copy of what you said |
 | `AppStyles.swift` | The tone for each app (casual, email, code, notes) |
-| `CustomDictionary.swift` | Your word replacements, applied last |
+| `CustomDictionary.swift` | Your word replacements, applied last, and the words given to Whisper as hints |
 | `DictationHistory.swift` | The last 20 dictations for the menu |
 | `Sounds.swift` | Start, stop and cancel sounds |
 | `TextInserter.swift` | Clipboard + Cmd+V, then restores your clipboard |

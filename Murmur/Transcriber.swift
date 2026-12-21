@@ -86,18 +86,88 @@ actor Transcriber {
         loadedModel = model
     }
 
-    func transcribe(_ samples: [Float]) async throws -> String {
+    /// - Parameter hints: words to spell right (names, brands, code terms), from the custom
+    ///   dictionary. They are given to Whisper as a prompt, which nudges it toward those
+    ///   spellings. Empty = no prompt.
+    func transcribe(_ samples: [Float], hints: [String] = []) async throws -> String {
         guard let pipe else { throw TranscriberError.notLoaded }
 
         // 1. Skip near-silence. Whisper hallucinates ("Thank you.") on silence.
         let rms = sqrt(samples.reduce(0) { $0 + $1 * $1 } / Float(max(samples.count, 1)))
         guard rms > 0.003 else { return "" }
 
-        // 2. Transcribe.
-        let results = try await pipe.transcribe(audioArray: samples, decodeOptions: decodeOptions)
-        let text = results.map(\.text).joined(separator: " ")
+        // 2. Transcribe, with the dictionary words as a prompt.
+        let prompt = prompt(for: hints, tokenizer: pipe.tokenizer)
+        var options = decodeOptions
+        options.promptTokens = prompt?.tokens
+        var text = try await run(pipe, samples, options)
 
-        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // 3. A prompt can make Whisper copy the word list or return nothing on a short clip.
+        //    Then transcribe again without it: plain Whisper beats a broken result.
+        if let prompt, prompt.isEcho(of: text) {
+            text = try await run(pipe, samples, decodeOptions)
+        }
+        return text
+    }
+
+    /// The last prompt, so the words are not tokenized again on every dictation.
+    private var cachedPrompt: (hints: [String], model: String?, prompt: Prompt?)?
+
+    private func prompt(for hints: [String], tokenizer: (any WhisperTokenizer)?) -> Prompt? {
+        if let cachedPrompt, cachedPrompt.hints == hints, cachedPrompt.model == loadedModel {
+            return cachedPrompt.prompt
+        }
+        let prompt = Prompt(hints: hints, tokenizer: tokenizer)
+        cachedPrompt = (hints, loadedModel, prompt)
+        return prompt
+    }
+
+    private func run(_ pipe: WhisperKit, _ samples: [Float], _ options: DecodingOptions) async throws -> String {
+        let results = try await pipe.transcribe(audioArray: samples, decodeOptions: options)
+        return results.map(\.text).joined(separator: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The dictionary words as Whisper prompt tokens: " Glossary: Kubernetes, SwiftUI, Murmur."
+    /// Whisper reads the prompt as text that came before this clip, so it prefers
+    /// those spellings. It is a nudge, not a rule; the dictionary still fixes the rest.
+    struct Prompt {
+        let words: [String]
+        let tokens: [Int]
+
+        /// Whisper keeps at most 223 prompt tokens. Murmur stays well under that: a long
+        /// prompt makes Whisper slower and more likely to copy it into the text.
+        static let maxTokens = 120
+
+        init?(hints: [String], tokenizer: (any WhisperTokenizer)?) {
+            guard let tokenizer else { return nil }
+            let limit = tokenizer.specialTokens.specialTokenBegin
+            let encode = { (text: String) in tokenizer.encode(text: text).filter { $0 < limit } }
+
+            // Add words until the token budget is used up. The first words win.
+            var kept: [String] = []
+            var tokens: [Int] = []
+            for word in hints {
+                let candidate = kept + [word]
+                let encoded = encode(" Glossary: " + candidate.joined(separator: ", ") + ".")
+                guard encoded.count <= Self.maxTokens else { break }
+                kept = candidate
+                tokens = encoded
+            }
+            guard !kept.isEmpty else { return nil }
+            words = kept
+            self.tokens = tokens
+        }
+
+        /// True if `text` looks like Whisper copied the prompt instead of hearing speech.
+        func isEcho(of text: String) -> Bool {
+            if text.isEmpty { return true } // the clip was loud enough to hold speech
+            if text.range(of: "glossary:", options: .caseInsensitive) != nil { return true }
+            // Three or more dictionary words in a row, in prompt order.
+            guard words.count >= 3 else { return false }
+            let run = words.prefix(3).joined(separator: ", ")
+            return text.range(of: run, options: .caseInsensitive) != nil
+        }
     }
 
     /// English only: no language detection, which is faster and avoids short clips being
