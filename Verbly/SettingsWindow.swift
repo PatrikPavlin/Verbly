@@ -12,9 +12,18 @@ final class SettingsWindow {
     func show(controller: DictationController) {
         if window == nil {
             let hosting = NSHostingController(rootView: SettingsView(controller: controller))
+            hosting.sizingOptions = [.minSize] // the window can grow; SwiftUI sets the smallest size
             let w = NSWindow(contentViewController: hosting)
             w.title = "Verbly Settings"
-            w.styleMask = [.titled, .closable]
+            // The content runs under a see-through title bar, so the glass sidebar reaches the
+            // top and the close buttons sit on it, like System Settings on macOS 26.
+            w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+            w.titlebarAppearsTransparent = true
+            w.titleVisibility = .hidden
+            w.isMovableByWindowBackground = true
+            w.appearance = Theme.darkAppearance
+            w.backgroundColor = NSColor(Theme.base)
+            w.setContentSize(NSSize(width: 820, height: 640))
             w.isReleasedWhenClosed = false // closing only hides it, so it can be shown again
             w.center()
             window = w

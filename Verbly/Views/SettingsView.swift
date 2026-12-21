@@ -1,7 +1,50 @@
 import ServiceManagement
 import SwiftUI
 
-/// Settings, in two tabs: General (mic, key, AI cleanup, voice edit, model, launch at login) and Dictionary.
+/// The parts of Settings, in the order of the sidebar.
+enum SettingsPane: String, CaseIterable, Identifiable {
+    case dictation, commands, cleanup, voiceEdit, speech, dictionary, general
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .dictation:  return "Dictation"
+        case .commands:   return "Voice commands"
+        case .cleanup:    return "AI cleanup"
+        case .voiceEdit:  return "Voice edit"
+        case .speech:     return "Speech model"
+        case .dictionary: return "Dictionary"
+        case .general:    return "General"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .dictation:  return "waveform"
+        case .commands:   return "text.bubble"
+        case .cleanup:    return "sparkles"
+        case .voiceEdit:  return "pencil.line"
+        case .speech:     return "cpu"
+        case .dictionary: return "character.book.closed"
+        case .general:    return "gearshape"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .dictation:  return "Your mic, the key you hold and the sounds you hear."
+        case .commands:   return "Punctuation and editing by voice while you dictate."
+        case .cleanup:    return "A small language model that tidies what you said, on your Mac."
+        case .voiceEdit:  return "Select text anywhere and say how to change it."
+        case .speech:     return "The Whisper model that turns your voice into text."
+        case .dictionary: return "Names and words Whisper keeps getting wrong."
+        case .general:    return "Login, storage and updates."
+        }
+    }
+}
+
+/// Settings: a glass sidebar on the left and the chosen part on the right, in cards.
 struct SettingsView: View {
     @ObservedObject var controller: DictationController
     @ObservedObject private var microphones: Microphones
@@ -11,6 +54,8 @@ struct SettingsView: View {
         self.controller = controller
         _microphones = ObservedObject(wrappedValue: controller.microphones)
     }
+
+    @State private var pane: SettingsPane = .dictation
 
     /// Read from macOS (SMAppService), which is the real source of truth.
     @State private var launchAtLogin = false
@@ -27,16 +72,121 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.streaming) private var streaming = false
 
     var body: some View {
-        TabView {
-            general
-                .tabItem { Label("General", systemImage: "gearshape") }
-            DictionarySettingsView(dictionary: controller.dictionary)
-                .tabItem { Label("Dictionary", systemImage: "character.book.closed") }
+        HStack(spacing: 0) {
+            SettingsSidebar(selection: $pane, controller: controller)
+                .frame(width: 216)
+                .padding(10)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    PaneHeader(pane: pane)
+                        .padding(.bottom, 6)
+                    paneContent
+                }
+                .padding(.horizontal, 28)
+                .padding(.top, 40)
+                .padding(.bottom, 28)
+                .frame(maxWidth: 640, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+            .id(pane) // each part starts at the top
         }
-        .frame(width: 480, height: 640)
+        .foregroundStyle(Theme.ink)
+        .background(WindowBackdrop())
+        .ignoresSafeArea()
+        .environment(\.colorScheme, .dark)
+        .frame(minWidth: 760, minHeight: 560)
+        .onAppear {
+            refreshLoginItem()
+            controller.refreshUnusedModels()
+        }
+        // A model that finished loading can make the one before it unused.
+        .onChange(of: controller.state) {
+            if controller.state == .idle { controller.refreshUnusedModels() }
+        }
+        .onChange(of: controller.cleanupStatus) {
+            if controller.cleanupStatus == .ready { controller.refreshUnusedModels() }
+        }
     }
 
-    /// Shown under "All voice commands". The rules are in VoiceCommands.swift.
+    @ViewBuilder
+    private var paneContent: some View {
+        switch pane {
+        case .dictation:  dictationPane
+        case .commands:   commandsPane
+        case .cleanup:    cleanupPane
+        case .voiceEdit:  voiceEditPane
+        case .speech:     speechPane
+        case .dictionary: DictionarySettingsView(dictionary: controller.dictionary)
+        case .general:    generalPane
+        }
+    }
+
+    // MARK: Dictation
+
+    private var dictationPane: some View {
+        Group {
+            SettingsCard {
+                microphoneRow
+                CardDivider()
+                SettingRow("Push-to-talk key",
+                           caption: controller.pushToTalkKey == .fn ? Self.fnNote : "Hold it to dictate. Esc while holding cancels; any other key (a shortcut such as Option+arrow) cancels quietly.") {
+                    Picker("Push-to-talk key", selection: keyBinding) {
+                        ForEach(PushToTalkKey.all, id: \.id) { key in
+                            Text(key.name).tag(key.id)
+                        }
+                    }
+                    .compactMenuPicker()
+                    .disabled(controller.state == .recording)
+                }
+                CardDivider()
+                ToggleRow("Double-tap for hands-free",
+                          caption: "Double-tap the key to keep listening without holding it. Press it again to stop.",
+                          isOn: $handsFree)
+            }
+
+            SectionLabel("Sounds")
+            SettingsCard {
+                ToggleRow("Play sounds", isOn: $playSounds)
+                if playSounds {
+                    CardDivider()
+                    SettingRow("Start sound", caption: "Plays when you press the key.") {
+                        Picker("Start sound", selection: $startSound) {
+                            ForEach(StartSound.allCases) { sound in
+                                Text(sound.title).tag(sound.id)
+                            }
+                        }
+                        .compactMenuPicker()
+                        // Play the new choice, so you hear it while picking.
+                        .onChange(of: startSound) {
+                            DictationSound.start(StartSound.with(id: startSound) ?? .default).play()
+                        }
+                    }
+                    CardDivider()
+                    SettingRow("Stop sound", caption: "Plays when the recording ends.") {
+                        Picker("Stop sound", selection: $stopSound) {
+                            ForEach(StopSound.allCases) { sound in
+                                Text(sound.title).tag(sound.id)
+                            }
+                        }
+                        .compactMenuPicker()
+                        .onChange(of: stopSound) {
+                            DictationSound.stop(StopSound.with(id: stopSound) ?? .default).play()
+                        }
+                    }
+                }
+            }
+            if playSounds {
+                Footnote("You hear each sound as you pick it.")
+            }
+        }
+    }
+
+    private static let fnNote = "Also set System Settings > Keyboard > \"Press 🌐 key to\" > Do Nothing, or Fn opens the emoji picker too."
+
+    // MARK: Voice commands
+
+    /// The rules are in VoiceCommands.swift.
     private struct VoiceCommandHelp {
         let say: String
         let result: String
@@ -53,216 +203,200 @@ struct SettingsView: View {
         .init(say: "press enter (at the end)", result: "pastes, then presses Return"),
     ]
 
-    private var general: some View {
-        Form {
-            Section("Dictation") {
-                microphonePicker
-
-                Picker("Push-to-talk key", selection: keyBinding) {
-                    ForEach(PushToTalkKey.all, id: \.id) { key in
-                        Text(key.name).tag(key.id)
-                    }
-                }
-                .disabled(controller.state == .recording)
-
-                if controller.pushToTalkKey == .fn {
-                    Text("Also set System Settings > Keyboard > \"Press 🌐 key to\" > Do Nothing, or Fn opens the emoji picker too.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Text("Press Esc while holding the key to cancel. Pressing any other key (a shortcut such as Option+arrow) cancels quietly.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                Toggle("Double-tap for hands-free", isOn: $handsFree)
-                Text("Double-tap the key to keep listening without holding it. Press it again to stop.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                Toggle("Play sounds", isOn: $playSounds)
-                if playSounds {
-                    Picker("Start sound", selection: $startSound) {
-                        ForEach(StartSound.allCases) { sound in
-                            Text(sound.title).tag(sound.id)
+    private var commandsPane: some View {
+        Group {
+            SettingsCard {
+                ToggleRow("Voice commands",
+                          caption: "Say \"new line\", \"comma\", \"scratch that\" or \"press enter\". Turn off if you need to type those words.",
+                          isOn: $voiceCommands)
+            }
+            if voiceCommands {
+                SectionLabel("What you can say")
+                SettingsCard {
+                    ForEach(Array(Self.voiceCommandList.enumerated()), id: \.element.say) { index, command in
+                        if index > 0 { CardDivider() }
+                        HStack(alignment: .firstTextBaseline, spacing: 16) {
+                            Text("“\(command.say)”")
+                                .font(.system(size: 12.5, weight: .medium))
+                            Spacer(minLength: 8)
+                            Text(command.result)
+                                .font(.system(size: 12, design: .monospaced))
+                                .foregroundStyle(Theme.secondaryText)
+                                .multilineTextAlignment(.trailing)
                         }
-                    }
-                    // Play the new choice, so you hear it while picking.
-                    .onChange(of: startSound) {
-                        DictationSound.start(StartSound.with(id: startSound) ?? .default).play()
-                    }
-                    Picker("Stop sound", selection: $stopSound) {
-                        ForEach(StopSound.allCases) { sound in
-                            Text(sound.title).tag(sound.id)
-                        }
-                    }
-                    .onChange(of: stopSound) {
-                        DictationSound.stop(StopSound.with(id: stopSound) ?? .default).play()
-                    }
-                    Text("Start plays when you press the key, stop when the recording ends. You hear each sound as you pick it.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Toggle("Voice commands", isOn: $voiceCommands)
-                Text("Say \"new line\", \"comma\", \"scratch that\" or \"press enter\". Turn off if you need to type those words.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                if voiceCommands {
-                    DisclosureGroup("All voice commands") {
-                        Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
-                            ForEach(Self.voiceCommandList, id: \.say) { command in
-                                GridRow {
-                                    Text(command.say)
-                                    Text(command.result).foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                        .font(.caption)
-                        .padding(.vertical, 4)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
                     }
                 }
             }
-
-            Section("AI cleanup") {
-                Toggle("Clean up with AI", isOn: aiCleanupBinding)
-                Text("A small language model on your Mac removes filler words and false starts and fixes punctuation. It never answers what you say, and nothing leaves your Mac.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                // Voice edit uses the same model, so the picker stays while either is on.
-                if aiCleanup || controller.voiceEditEnabled {
-                    Picker("Model", selection: cleanupModelBinding) {
-                        ForEach(CleanupModel.all) { model in
-                            Text(model.title).tag(model.id)
-                        }
-                    }
-                    cleanupStatusView
-                }
-
-                if aiCleanup {
-                    Toggle("Match the app's style", isOn: $appStyles)
-                    Text("Casual in Messages and Slack, polite in Mail, exact code names in Xcode and Terminal.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            Section("Voice edit") {
-                Toggle("Edit selected text by voice", isOn: voiceEditBinding)
-                Text("Select text in any app, hold the edit key and say what to change: \"make it shorter\", \"more formal\", \"turn this into bullet points\", \"translate to Spanish\". The AI model above rewrites it in place, on your Mac.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                if controller.voiceEditEnabled {
-                    Picker("Edit key", selection: editKeyBinding) {
-                        ForEach(PushToTalkKey.all, id: \.id) { key in
-                            Text(key.name).tag(key.id)
-                        }
-                    }
-                    .disabled(controller.state == .recording)
-                    Text("Picking the push-to-talk key swaps the two. Double-tap for hands-free and Esc to cancel work here too. Undo with Cmd+Z.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    if controller.voiceEditKey == .fn {
-                        Text("Also set System Settings > Keyboard > \"Press 🌐 key to\" > Do Nothing, or Fn opens the emoji picker too.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-
-            Section("Speech model") {
-                Picker("Model", selection: modelBinding) {
-                    ForEach(WhisperModel.all) { model in
-                        Text(model.title).tag(model.id)
-                    }
-                }
-                .disabled(!controller.canChangeModel)
-
-                if controller.state == .loadingModel {
-                    loadProgress
-                } else {
-                    Text(controller.model.detail)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Toggle("Streaming transcription", isOn: $streaming)
-                    .disabled(controller.state == .recording)
-                Text("Shows the words in the pill while you speak, and pastes almost right away when you let go. Voice commands, AI cleanup and the dictionary still run at the end. Uses more battery while you dictate, most with the large models.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                if let error = controller.lastError {
-                    Text(error)
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                }
-            }
-
-            storageSection
-
-            updatesSection
-
-            Section("General") {
-                Toggle("Launch Verbly at login", isOn: loginBinding)
-
-                if loginItemStatus == .requiresApproval {
-                    HStack {
-                        Text("Approve Verbly in System Settings > General > Login Items.")
-                            .font(.caption)
-                        Spacer()
-                        Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }
-                    }
-                }
-                if let loginItemError {
-                    Text(loginItemError)
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                }
-            }
-        }
-        .formStyle(.grouped)
-        .onAppear {
-            refreshLoginItem()
-            controller.refreshUnusedModels()
-        }
-        // A model that finished loading can make the one before it unused.
-        .onChange(of: controller.state) {
-            if controller.state == .idle { controller.refreshUnusedModels() }
-        }
-        .onChange(of: controller.cleanupStatus) {
-            if controller.cleanupStatus == .ready { controller.refreshUnusedModels() }
         }
     }
 
-    // MARK: Updates
+    // MARK: AI cleanup
 
-    private var updatesSection: some View {
-        Section("Updates") {
-            LabeledContent("Version", value: updater.currentVersion)
-            if let reason = updater.unavailableReason {
-                Text(reason)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else {
-                Toggle("Check for updates automatically", isOn: $updater.automaticallyChecks)
-                Toggle("Download and install updates automatically", isOn: $updater.automaticallyDownloads)
-                    .disabled(!updater.automaticallyChecks)
-                HStack {
-                    if let lastCheck = updater.lastCheck {
-                        Text("Last checked \(lastCheck.formatted(.relative(presentation: .named)))")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+    private var cleanupPane: some View {
+        Group {
+            SettingsCard {
+                ToggleRow("Clean up with AI",
+                          caption: "Removes filler words and false starts and fixes punctuation. It never answers what you say.",
+                          isOn: aiCleanupBinding)
+
+                // Voice edit uses the same model, so the picker stays while either is on.
+                if aiCleanup || controller.voiceEditEnabled {
+                    CardDivider()
+                    SettingRow("Model", caption: aiCleanup ? nil : "Used by voice edit.") {
+                        Picker("Model", selection: cleanupModelBinding) {
+                            ForEach(CleanupModel.all) { model in
+                                Text(model.title).tag(model.id)
+                            }
+                        }
+                        .compactMenuPicker()
                     }
-                    Spacer()
-                    Button("Check Now") { updater.checkForUpdates() }
+                    cleanupStatusView
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, controller.cleanupStatus == .off ? 0 : 11)
+                }
+
+                if aiCleanup {
+                    CardDivider()
+                    ToggleRow("Match the app's style",
+                              caption: "Casual in Messages and Slack, polite in Mail, exact code names in Xcode and Terminal.",
+                              isOn: $appStyles)
+                }
+            }
+            PrivacyNote(text: "The model runs on your Mac. Nothing you say leaves it.")
+        }
+    }
+
+    // MARK: Voice edit
+
+    private static let editExamples = ["make it shorter", "more formal", "turn this into bullet points", "translate to Spanish"]
+
+    private var voiceEditPane: some View {
+        Group {
+            SettingsCard {
+                ToggleRow("Edit selected text by voice",
+                          caption: "Select text in any app, hold the edit key and say what to change. The AI model from AI cleanup rewrites it in place.",
+                          isOn: voiceEditBinding)
+
+                if controller.voiceEditEnabled {
+                    CardDivider()
+                    SettingRow("Edit key",
+                               caption: controller.voiceEditKey == .fn
+                                   ? "Picking the push-to-talk key swaps the two. " + Self.fnNote
+                                   : "Picking the push-to-talk key swaps the two.") {
+                        Picker("Edit key", selection: editKeyBinding) {
+                            ForEach(PushToTalkKey.all, id: \.id) { key in
+                                Text(key.name).tag(key.id)
+                            }
+                        }
+                        .compactMenuPicker()
+                        .disabled(controller.state == .recording)
+                    }
+                }
+            }
+            if controller.voiceEditEnabled {
+                Footnote("Double-tap for hands-free and Esc to cancel work here too. Undo with Cmd+Z.")
+
+                SectionLabel("Try saying")
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 8)], alignment: .leading, spacing: 8) {
+                    ForEach(Self.editExamples, id: \.self) { example in
+                        Text("“\(example)”")
+                            .font(.system(size: 12, weight: .medium))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .insetCard(cornerRadius: 10)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: Speech model
+
+    private var speechPane: some View {
+        Group {
+            SettingsCard {
+                SettingRow("Model", caption: controller.state == .loadingModel ? nil : controller.model.detail) {
+                    Picker("Model", selection: modelBinding) {
+                        ForEach(WhisperModel.all) { model in
+                            Text(model.title).tag(model.id)
+                        }
+                    }
+                    .compactMenuPicker()
+                    .disabled(!controller.canChangeModel)
+                }
+                if controller.state == .loadingModel {
+                    loadProgress
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 11)
+                }
+                CardDivider()
+                ToggleRow("Streaming transcription",
+                          caption: "Shows the words in the pill while you speak, and pastes almost right away when you let go. Voice commands, AI cleanup and the dictionary still run at the end. Uses more battery while you dictate, most with the large models.",
+                          isOn: $streaming)
+                    .disabled(controller.state == .recording)
+            }
+            if let error = controller.lastError {
+                ErrorNote(text: error)
+            }
+        }
+    }
+
+    // MARK: General
+
+    private var generalPane: some View {
+        Group {
+            SettingsCard {
+                ToggleRow("Launch Verbly at login", isOn: loginBinding)
+                if loginItemStatus == .requiresApproval {
+                    CardDivider()
+                    SettingRow("Waiting for approval",
+                               caption: "Approve Verbly in System Settings > General > Login Items.") {
+                        Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }
+                            .buttonStyle(.soft)
+                    }
+                }
+            }
+            if let loginItemError {
+                ErrorNote(text: loginItemError)
+            }
+
+            SectionLabel("Storage")
+            storageCard
+
+            SectionLabel("Updates")
+            updatesCard
+            if updater.unavailableReason == nil {
+                Footnote("Updates come from Verbly's GitHub releases and are checked against Verbly's signature before they install. Your settings, dictionary and models stay.")
+            }
+        }
+    }
+
+    private var updatesCard: some View {
+        SettingsCard {
+            SettingRow("Version") {
+                Text(updater.currentVersion)
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(Theme.secondaryText)
+            }
+            if let reason = updater.unavailableReason {
+                CardDivider()
+                CardText(reason)
+            } else {
+                CardDivider()
+                ToggleRow("Check for updates automatically", isOn: $updater.automaticallyChecks)
+                CardDivider()
+                ToggleRow("Download and install updates automatically", isOn: $updater.automaticallyDownloads)
+                    .disabled(!updater.automaticallyChecks)
+                CardDivider()
+                SettingRow(updater.updateWaiting ? "An update is ready" : "Check now",
+                           caption: updater.lastCheck.map { "Last checked \($0.formatted(.relative(presentation: .named)))" }) {
+                    Button(updater.updateWaiting ? "Install Update" : "Check Now") { updater.checkForUpdates() }
+                        .buttonStyle(SoftButtonStyle(prominent: updater.updateWaiting))
                         .disabled(!updater.canCheckForUpdates)
                 }
-                Text("Updates come from Verbly's GitHub releases and are checked against Verbly's signature before they install. Your settings, dictionary and models stay.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -272,53 +406,54 @@ struct SettingsView: View {
     @State private var confirmDelete = false
 
     /// Models downloaded before and not picked any more, with a button to delete them.
-    private var storageSection: some View {
-        Section("Storage") {
+    private var storageCard: some View {
+        SettingsCard {
             if let unused = controller.unusedModels {
                 if unused.isEmpty {
-                    Text("No unused models. Verbly keeps only the speech and AI cleanup models picked above.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    SettingRow("No unused models",
+                               caption: "Verbly keeps only the speech and AI cleanup models you picked.") {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(Theme.ready)
+                    }
                 } else {
                     ForEach(unused) { model in
-                        LabeledContent(model.title, value: model.size)
+                        SettingRow(model.title) {
+                            Text(model.size)
+                                .font(.system(size: 12))
+                                .monospacedDigit()
+                                .foregroundStyle(Theme.secondaryText)
+                        }
+                        CardDivider()
                     }
-                    Button("Delete Unused Models (\(ModelStorage.format(unusedBytes)))", role: .destructive) {
-                        confirmDelete = true
+                    SettingRow("Unused models",
+                               caption: controller.canDeleteModels
+                                   ? "Models you tried and no longer use. The ones you picked are kept."
+                                   : "Wait until the model has finished loading.") {
+                        Button("Delete \(ModelStorage.format(unusedBytes))") {
+                            confirmDelete = true
+                        }
+                        .buttonStyle(.softDestructive)
+                        .disabled(!controller.canDeleteModels)
                     }
-                    .disabled(!controller.canDeleteModels)
                     .confirmationDialog("Delete \(unused.count == 1 ? "1 unused model" : "\(unused.count) unused models")?",
                                         isPresented: $confirmDelete) {
                         Button("Delete (\(ModelStorage.format(unusedBytes)))", role: .destructive) {
                             controller.deleteUnusedModels()
                         }
                     } message: {
-                        Text("The models picked above stay. If you pick a deleted model again later, Verbly downloads it again.")
+                        Text("The models you picked stay. If you pick a deleted model again later, Verbly downloads it again.")
                     }
-                    Text(controller.canDeleteModels
-                         ? "Models you tried and no longer use. The ones picked above are kept."
-                         : "Wait until the model has finished loading.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
             } else {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text("Looking for unused models…")
-                }
-                .font(.caption)
+                BusyRow("Looking for unused models…")
             }
 
             if controller.isDeletingModels {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text("Deleting…")
-                }
-                .font(.caption)
+                CardDivider()
+                BusyRow("Deleting…")
             } else if let message = controller.storageMessage {
-                Text(message)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                CardDivider()
+                CardText(message)
             }
         }
     }
@@ -330,10 +465,11 @@ struct SettingsView: View {
     // MARK: Microphone
 
     /// "" stands for the macOS default input, so the picker needs no optional tag.
-    private var microphonePicker: some View {
+    private var microphoneRow: some View {
         let chosen = controller.microphoneUID
         let chosenIsConnected = chosen == nil || microphones.all.contains { $0.uid == chosen }
-        return Group {
+        return SettingRow("Microphone",
+                          caption: chosenIsConnected ? nil : "That mic is not connected, so Verbly uses the macOS default input until it is back.") {
             Picker("Microphone", selection: microphoneBinding) {
                 Text(defaultMicrophoneTitle).tag("")
                 if !microphones.all.isEmpty { Divider() }
@@ -344,13 +480,8 @@ struct SettingsView: View {
                     Text("Chosen mic (not connected)").tag(chosen)
                 }
             }
+            .compactMenuPicker()
             .disabled(controller.state == .recording)
-
-            if !chosenIsConnected {
-                Text("That mic is not connected, so Verbly uses the macOS default input until it is back.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
         }
     }
 
@@ -372,18 +503,15 @@ struct SettingsView: View {
     private var loadProgress: some View {
         switch controller.loadPhase {
         case .downloading(let fraction):
-            ProgressView(value: fraction) {
-                Text("Downloading \(controller.model.title)")
-            } currentValueLabel: {
-                Text("\(Int(fraction * 100))%")
-            }
-            .font(.caption)
+            ProgressBar(title: "Downloading \(controller.model.title)", fraction: fraction)
         case .preparing:
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
                 Text("Preparing the model for the Neural Engine. The first time can take a few minutes.")
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .font(.caption)
+            .font(.system(size: 11))
+            .foregroundStyle(Theme.secondaryText)
         }
     }
 
@@ -393,30 +521,31 @@ struct SettingsView: View {
         case .off:
             EmptyView()
         case .downloading(let fraction):
-            ProgressView(value: fraction) {
-                Text("Downloading \(controller.cleanupModel.title)")
-            } currentValueLabel: {
-                Text("\(Int(fraction * 100))%")
-            }
-            .font(.caption)
+            ProgressBar(title: "Downloading \(controller.cleanupModel.title)", fraction: fraction)
         case .loading:
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
                 Text("Loading the model. Dictation works meanwhile, without AI cleanup or voice edit.")
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .font(.caption)
+            .font(.system(size: 11))
+            .foregroundStyle(Theme.secondaryText)
         case .ready:
             Label(controller.cleanupModel.detail, systemImage: "checkmark.circle.fill")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
         case .failed(let message):
             HStack {
                 Text("Could not load the model: \(message)")
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Theme.danger)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 Button("Try Again") { controller.loadCleanupModel() }
+                    .buttonStyle(.soft)
             }
-            .font(.caption)
+            .font(.system(size: 11))
         }
     }
 
@@ -507,46 +636,352 @@ struct DictionarySettingsView: View {
     @AppStorage(SettingsKey.dictionaryHints) private var dictionaryHints = true
 
     var body: some View {
-        Form {
-            Section {
-                Toggle("Teach Whisper these words", isOn: $dictionaryHints)
-                Text("Whisper hears the \"Verbly types\" words as a hint before each dictation, so it spells them right more often. To only teach a word, leave \"Whisper writes\" empty.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+        Group {
+            SettingsCard {
+                ToggleRow("Teach Whisper these words",
+                          caption: "Whisper hears the \"Verbly types\" words as a hint before each dictation, so it spells them right more often.",
+                          isOn: $dictionaryHints)
             }
 
-            Section {
+            HStack(alignment: .firstTextBaseline) {
+                SectionLabel("Your words")
+                Spacer()
+                Button {
+                    dictionary.addEntry()
+                } label: {
+                    Label("Add Word", systemImage: "plus")
+                }
+                .buttonStyle(.softProminent)
+            }
+
+            SettingsCard {
                 if dictionary.entries.isEmpty {
-                    Text("No words yet. Click Add Word, then type what Whisper writes and what you want instead, for example \"cooper netties\" → \"Kubernetes\".")
-                        .foregroundStyle(.secondary)
-                }
-
-                ForEach($dictionary.entries) { $entry in
-                    HStack(spacing: 8) {
-                        TextField("Whisper writes", text: $entry.heard, prompt: Text("(optional)"))
-                        Image(systemName: "arrow.right")
-                            .foregroundStyle(.secondary)
-                        TextField("Verbly types", text: $entry.replacement, prompt: Text("SwiftUI"))
-                        Button {
-                            dictionary.removeEntry(entry.id)
-                        } label: {
-                            Image(systemName: "minus.circle")
-                        }
-                        .buttonStyle(.borderless)
-                        .help("Remove this word")
+                    HStack(spacing: 12) {
+                        Image(systemName: "character.book.closed")
+                            .font(.system(size: 20, weight: .light))
+                            .foregroundStyle(Theme.tertiaryText)
+                        Text("No words yet. Click Add Word, then type what Whisper writes and what you want instead, for example \"cooper netties\" → \"Kubernetes\".")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .labelsHidden()
-                }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    HStack(spacing: 8) {
+                        Text("WHISPER WRITES").frame(maxWidth: .infinity, alignment: .leading)
+                        Color.clear.frame(width: 14, height: 1)
+                        Text("VERBLY TYPES").frame(maxWidth: .infinity, alignment: .leading)
+                        Color.clear.frame(width: 18, height: 1)
+                    }
+                    .font(.system(size: 10, weight: .semibold))
+                    .tracking(0.6)
+                    .foregroundStyle(Theme.tertiaryText)
+                    .padding(.horizontal, 14)
+                    .padding(.top, 10)
+                    .padding(.bottom, 2)
 
-                Button("Add Word") { dictionary.addEntry() }
-            } header: {
-                Text("Custom dictionary")
-            } footer: {
-                Text("For names, brands and code terms. Matches whole words in any letter case. Leave the right side empty to delete a word, or the left side empty to only teach Whisper the spelling.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    ForEach($dictionary.entries) { $entry in
+                        HStack(spacing: 8) {
+                            TextField("Whisper writes", text: $entry.heard, prompt: Text("(optional)"))
+                                .glassField()
+                            Image(systemName: "arrow.right")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(Theme.tertiaryText)
+                                .frame(width: 14)
+                            TextField("Verbly types", text: $entry.replacement, prompt: Text("SwiftUI"))
+                                .glassField()
+                            Button {
+                                dictionary.removeEntry(entry.id)
+                            } label: {
+                                Image(systemName: "minus.circle.fill")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(Theme.secondaryText)
+                            }
+                            .buttonStyle(.plain)
+                            .frame(width: 18)
+                            .help("Remove this word")
+                        }
+                        .labelsHidden()
+                        .font(.system(size: 12.5))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 5)
+                    }
+                    Color.clear.frame(height: 6)
+                }
+            }
+
+            Footnote("For names, brands and code terms. Matches whole words in any letter case. Leave the right side empty to delete a word, or the left side empty to only teach Whisper the spelling.")
+        }
+    }
+}
+
+// MARK: Sidebar
+
+private struct SettingsSidebar: View {
+    @Binding var selection: SettingsPane
+    @ObservedObject var controller: DictationController
+    @ObservedObject private var updater = AppUpdater.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 10) {
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 34, height: 34)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Verbly")
+                        .font(.system(size: 15, weight: .semibold))
+                    Text("Version \(updater.currentVersion)")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Theme.tertiaryText)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.bottom, 16)
+
+            ForEach(SettingsPane.allCases) { pane in
+                SidebarButton(pane: pane, selected: selection == pane) {
+                    selection = pane
+                }
+            }
+
+            Spacer(minLength: 12)
+
+            StatusLine(summary: controller.statusSummary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .insetCard(cornerRadius: 10)
+        }
+        .padding(.top, 44) // room for the close, minimise and zoom buttons
+        .padding(.horizontal, 10)
+        .padding(.bottom, 10)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .darkGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), tint: 0.3, shadow: true)
+    }
+}
+
+private struct SidebarButton: View {
+    let pane: SettingsPane
+    let selected: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 9) {
+                Image(systemName: pane.symbol)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(selected ? Theme.base : Theme.ink)
+                    .frame(width: 22, height: 22)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(selected ? Theme.ink : Color.white.opacity(0.08)))
+                Text(pane.title)
+                    .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 5)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(Color.white.opacity(selected ? 0.12 : hovering ? 0.05 : 0)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.15), value: selected)
+    }
+}
+
+// MARK: Building blocks
+
+private struct PaneHeader: View {
+    let pane: SettingsPane
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: pane.symbol)
+                .font(.system(size: 17, weight: .semibold))
+                .frame(width: 40, height: 40)
+                .darkGlass(in: RoundedRectangle(cornerRadius: 11, style: .continuous), tint: 0.2)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(pane.title)
+                    .font(.system(size: 22, weight: .bold))
+                Text(pane.subtitle)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.secondaryText)
             }
         }
-        .formStyle(.grouped)
+    }
+}
+
+/// Rows on one soft card.
+private struct SettingsCard<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            content
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .insetCard()
+    }
+}
+
+/// A title, an optional caption under it, and a control on the right.
+private struct SettingRow<Control: View>: View {
+    let title: String
+    let caption: String?
+    @ViewBuilder var control: Control
+
+    init(_ title: String, caption: String? = nil, @ViewBuilder control: () -> Control) {
+        self.title = title
+        self.caption = caption
+        self.control = control()
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 13, weight: .medium))
+                if let caption {
+                    Text(caption)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            control
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+    }
+}
+
+/// A row with a switch on the right.
+private struct ToggleRow: View {
+    let title: String
+    let caption: String?
+    @Binding var isOn: Bool
+
+    init(_ title: String, caption: String? = nil, isOn: Binding<Bool>) {
+        self.title = title
+        self.caption = caption
+        _isOn = isOn
+    }
+
+    var body: some View {
+        SettingRow(title, caption: caption) {
+            Toggle(title, isOn: $isOn)
+                .toggleStyle(.switch)
+                .labelsHidden()
+                .controlSize(.small)
+        }
+    }
+}
+
+private struct CardDivider: View {
+    var body: some View {
+        Rectangle()
+            .fill(Theme.hairline)
+            .frame(height: 0.5)
+            .padding(.leading, 14)
+    }
+}
+
+/// Plain secondary text inside a card.
+private struct CardText: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 11))
+            .foregroundStyle(Theme.secondaryText)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A spinner and a few words inside a card.
+private struct BusyRow: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text(text)
+        }
+        .font(.system(size: 11))
+        .foregroundStyle(Theme.secondaryText)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+    }
+}
+
+/// Small capitals above a card.
+private struct SectionLabel: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text.uppercased())
+            .font(.system(size: 10.5, weight: .semibold))
+            .tracking(0.8)
+            .foregroundStyle(Theme.tertiaryText)
+            .padding(.leading, 4)
+            .padding(.top, 10)
+    }
+}
+
+/// Small grey text under a card.
+private struct Footnote: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 11))
+            .foregroundStyle(Theme.tertiaryText)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 4)
+    }
+}
+
+private struct PrivacyNote: View {
+    let text: String
+
+    var body: some View {
+        Label(text, systemImage: "lock.shield")
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(Theme.secondaryText)
+            .padding(.horizontal, 4)
+    }
+}
+
+/// "Downloading Large v3   42%" over a thin bar.
+private struct ProgressBar: View {
+    let title: String
+    let fraction: Double
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text("\(Int(fraction * 100))%").monospacedDigit()
+            }
+            .font(.system(size: 11))
+            .foregroundStyle(Theme.secondaryText)
+            ProgressView(value: fraction)
+                .progressViewStyle(.linear)
+                .tint(Theme.ink)
+        }
     }
 }
