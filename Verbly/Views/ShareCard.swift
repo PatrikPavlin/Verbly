@@ -84,14 +84,18 @@ struct ShareCardView: View {
     private var backdrop: some View {
         ZStack {
             LinearGradient(colors: [Theme.raised, Theme.base], startPoint: .top, endPoint: .bottom)
-            glow(Color(red: 0.55, green: 0.67, blue: 1.0).opacity(0.60), radius: 310, x: 1070, y: 50)
-            glow(Color(red: 0.92, green: 0.92, blue: 0.96).opacity(0.36), radius: 320, x: 80, y: 650)
-            glow(Color(red: 0.47, green: 0.55, blue: 0.86).opacity(0.30), radius: 250, x: 840, y: 670)
+            glow(Color(red: 0.55, green: 0.67, blue: 1.0).opacity(0.75), radius: 420, x: 1070, y: 50)
+            glow(Color(red: 0.92, green: 0.92, blue: 0.96).opacity(0.46), radius: 420, x: 80, y: 650)
+            glow(Color(red: 0.47, green: 0.55, blue: 0.86).opacity(0.38), radius: 340, x: 840, y: 670)
         }
     }
 
     private func glow(_ color: Color, radius: CGFloat, x: CGFloat, y: CGFloat) -> some View {
-        RadialGradient(colors: [color, color.opacity(0)], center: .center, startRadius: 0, endRadius: radius)
+        // Fades out slowly at the end, so the light has no visible edge.
+        let stops = stride(from: 0.0, through: 1.0, by: 0.1).map { at in
+            Gradient.Stop(color: color.opacity(pow(1 - at, 2)), location: at)
+        }
+        return RadialGradient(stops: stops, center: .center, startRadius: 0, endRadius: radius)
             .frame(width: radius * 2, height: radius * 2)
             .position(x: x, y: y)
     }
@@ -158,11 +162,17 @@ struct ShareCardView: View {
 
     private var headline: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(content.headline)
-                .font(.system(size: 112, weight: .bold))
-                .tracking(-3)
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
+            // The largest size that fits. Not minimumScaleFactor: that shrank the number to
+            // half its size with plenty of room left.
+            ViewThatFits(in: .horizontal) {
+                ForEach([112, 96, 80, 60], id: \.self) { (size: CGFloat) in
+                    Text(content.headline)
+                        .font(.system(size: size, weight: .bold))
+                        .tracking(-size * 0.025)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+            }
             Text(content.caption)
                 .font(.system(size: 29))
                 .foregroundStyle(.white.opacity(0.72))

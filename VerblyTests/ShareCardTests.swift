@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import XCTest
 @testable import Verbly
 
@@ -43,22 +44,62 @@ final class ShareCardTests: XCTestCase {
         }
     }
 
+    private let month = [0, 120, 340, 210, 0, 0, 480, 390, 520, 300, 150, 0, 620, 700, 410,
+                         380, 90, 0, 560, 810, 640, 720, 430, 120, 300, 690, 880, 760, 540, 910]
+
+    private func keep(_ png: Data, as name: String) {
+        let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     /// The picture has the right size. It is kept with the test results, to look at.
+    /// "long" has the widest time there is, "88 h 48 min" or close to it.
     @MainActor
     func testPicture() throws {
-        let words = [0, 120, 340, 210, 0, 0, 480, 390, 520, 300, 150, 0, 620, 700, 410,
-                     380, 90, 0, 560, 810, 640, 720, 430, 120, 300, 690, 880, 760, 540, 910]
-        for (name, range) in [("month", DictationStats.Range.month), ("week", .week)] {
-            let card = ShareCardContent(stats: stats(words.map { $0 * 2 }), range: range, typingSpeed: 50)
+        for (name, range, factor) in [("month", DictationStats.Range.month, 2), ("week", .week, 2), ("long", .all, 33)] {
+            let card = ShareCardContent(stats: stats(month.map { $0 * factor }), range: range, typingSpeed: 50)
             let png = try XCTUnwrap(ShareCardExport.png(card))
             let image = try XCTUnwrap(NSBitmapImageRep(data: png))
             XCTAssertEqual(image.pixelsWide, 2400)
             XCTAssertEqual(image.pixelsHigh, 1350)
+            keep(png, as: "share-card-\(name).png")
+        }
+    }
 
-            let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
-            attachment.name = "share-card-\(name).png"
-            attachment.lifetime = .keepAlways
-            add(attachment)
+    /// Settings > Stats as a picture, with stats and empty, to look at as well.
+    @MainActor
+    func testStatsPagePicture() throws {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        var full = stats(month)
+        full.add(words: 2400, speaking: 960, waiting: 20, appID: "com.apple.mail", appName: "Mail")
+        full.add(words: 900, speaking: 360, waiting: 20, appID: "com.apple.Notes", appName: "Notes")
+        for (name, stats) in [("full", full), ("empty", DictationStats())] {
+            let file = folder.appending(path: "\(name).json")
+            try JSONEncoder().encode(stats).write(to: file)
+            let page = VStack(alignment: .leading, spacing: 14) { StatsSettingsView(store: StatsStore(file: file)) }
+                .padding(28)
+                .frame(width: 584)
+                .fixedSize(horizontal: false, vertical: true)
+                .foregroundStyle(Theme.ink)
+                .background(Theme.base)
+                .environment(\.colorScheme, .dark)
+            let view = NSHostingView(rootView: page)
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: view.fittingSize),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            window.appearance = Theme.darkAppearance
+            window.isReleasedWhenClosed = false
+            window.contentView = view
+            view.layoutSubtreeIfNeeded()
+
+            let picture = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+            view.cacheDisplay(in: view.bounds, to: picture)
+            XCTAssertGreaterThan(picture.pixelsHigh, 300)
+            keep(try XCTUnwrap(picture.representation(using: .png, properties: [:])), as: "stats-page-\(name).png")
         }
     }
 }
