@@ -34,6 +34,14 @@ final class TranslationTests: XCTestCase {
         XCTAssertTrue(Translation.translates(target: "en"))
     }
 
+    func testStepsGoThroughEnglish() {
+        func describe(_ steps: [(from: String, to: String)]) -> [String] { steps.map { "\($0.from)>\($0.to)" } }
+        XCTAssertEqual(describe(Translation.steps(from: "sl", to: "en")), ["sl>en"])
+        XCTAssertEqual(describe(Translation.steps(from: "en", to: "es")), ["en>es"])
+        XCTAssertEqual(describe(Translation.steps(from: "sl", to: "es")), ["sl>en", "en>es"])
+        XCTAssertEqual(describe(Translation.steps(from: "es", to: "es")), [])
+    }
+
     func testInstructionForTheCleanupModel() {
         XCTAssertEqual(Translation.instruction(from: "sl", to: "es"), "translate from Slovene to Spanish")
         // A detected language that is not in the list is left out.

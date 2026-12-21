@@ -113,6 +113,17 @@ enum Translation {
         translates(target: target) && heard != target
     }
 
+    /// The translation steps from `source` to `target`. Straight there when one side is
+    /// English, otherwise through English: Slovene to Spanish is Slovene to English, then
+    /// English to Spanish. TranslateGemma was trained mostly from and into English, and a
+    /// small model reads a messy transcript (Whisper's "Želj" for "Žal") much better on its
+    /// way into English than into another language. It costs one more short step.
+    static func steps(from source: String, to target: String) -> [(from: String, to: String)] {
+        guard source != target else { return [] }
+        if source == english.code || target == english.code { return [(source, target)] }
+        return [(source, english.code), (english.code, target)]
+    }
+
     /// The instruction for the AI cleanup model, which translates through voice edit's
     /// prompt (it has a translation example).
     static func instruction(from source: String?, to target: String) -> String {

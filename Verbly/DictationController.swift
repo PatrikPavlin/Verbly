@@ -966,12 +966,14 @@ final class DictationController: ObservableObject {
                 var text = Cleaner.basic(heard.text)
                 if !text.isEmpty, Translation.needsTranslation(heard: heard.language, target: target) {
                     isPolishing = true
-                    if let translated = await engine.translate(text, from: heard.language ?? Translation.english.code,
-                                                               to: target) {
+                    let source = heard.language ?? Translation.english.code
+                    for step in Translation.steps(from: source, to: target) {
+                        guard let translated = await engine.translate(text, from: step.from, to: step.to) else {
+                            text = ""
+                            notice = "Could not translate that, try again"
+                            break
+                        }
                         text = translated
-                    } else {
-                        text = ""
-                        notice = "Could not translate that, try again"
                     }
                 }
                 text = dictionary.apply(to: text)
