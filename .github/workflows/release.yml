@@ -1,6 +1,7 @@
 name: Release
 
-# Builds Verbly-<version>.dmg and .zip on a GitHub Mac with scripts/build-release.sh.
+# Builds Verbly-<version>.dmg and .zip on a GitHub Mac with scripts/build-release.sh,
+# plus appcast.xml for auto updates (signed with the SPARKLE_PRIVATE_KEY secret).
 #
 # - Push a tag such as v0.1.0: builds, then creates a DRAFT release with the files attached.
 #   Check it on GitHub (Releases), then press "Publish release".
@@ -67,7 +68,28 @@ jobs:
           rm "$RUNNER_TEMP/verbly-signing.p12"
           echo "VERBLY_REQUIRE_SIGNING=1" >> "$GITHUB_ENV"
 
+      # Sparkle offers an update only when its build number (CURRENT_PROJECT_VERSION) is higher
+      # than the installed one, so a release that forgot to raise it would reach nobody.
+      - name: Check that the build number went up
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          build="$(sed -n 's/^ *CURRENT_PROJECT_VERSION: *"*\([0-9]*\)"*.*/\1/p' project.yml | head -n 1)"
+          if gh release download --pattern appcast.xml --dir "$RUNNER_TEMP/latest" 2>/dev/null; then
+            latest="$(sed -n 's|.*<sparkle:version>\([0-9]*\)</sparkle:version>.*|\1|p' "$RUNNER_TEMP/latest/appcast.xml" | head -n 1)"
+            echo "Latest release: build $latest. This one: build $build."
+            if [ -n "$latest" ] && [ "$build" -le "$latest" ]; then
+              echo "::error::CURRENT_PROJECT_VERSION in project.yml is $build, but the latest release already has build $latest. Raise it (add 1), or auto updates skip this release."
+              exit 1
+            fi
+          else
+            echo "No published release with appcast.xml yet, so there is nothing to compare."
+          fi
+
       - name: Build and pack
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
         run: scripts/build-release.sh
 
       - name: Check that the tag matches the app version

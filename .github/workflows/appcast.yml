@@ -1,0 +1,63 @@
+name: Appcast
+
+# When a release is published, copies its "What's new" text into the release's appcast.xml,
+# so Verbly's update window shows it. (The Release workflow writes appcast.xml with the
+# update's signature while the release is still a draft, before you write that text.)
+# Runs on Linux, so it uses no Mac build minutes. Only the description changes: the
+# update's signature covers the .zip, not appcast.xml.
+
+on:
+  release:
+    types: [published, edited]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release to update, for example 0.2.0"
+        required: true
+
+permissions:
+  contents: write # to replace appcast.xml on the release
+
+jobs:
+  notes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Find the release
+        id: release
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          IS_DRAFT: ${{ github.event.release.draft }}
+        run: |
+          tag="${INPUT_VERSION:+v${INPUT_VERSION#v}}"
+          tag="${tag:-$RELEASE_TAG}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ "$IS_DRAFT" = "true" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download appcast.xml
+        id: download
+        if: steps.release.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          if gh release download "$TAG" --pattern appcast.xml --dir "$RUNNER_TEMP"; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Release $TAG has no appcast.xml (built without an update key?), so there is nothing to update. See RELEASING.md > Auto updates."
+          fi
+
+      - name: Put the release notes into appcast.xml
+        if: steps.download.outputs.found == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" \
+            -H "Accept: application/vnd.github.html+json" --jq '.body_html // ""' > "$RUNNER_TEMP/notes.html"
+          python3 scripts/appcast-release-notes.py "$RUNNER_TEMP/appcast.xml" "$RUNNER_TEMP/notes.html"
+          gh release upload "$TAG" "$RUNNER_TEMP/appcast.xml" --clobber

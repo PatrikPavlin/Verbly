@@ -36,12 +36,60 @@ Only the Apple Developer Program ($99/year) removes that.
 Releases made before the certificate were ad-hoc signed, so the first update to a signed release
 asks for the permissions one last time.
 
+## One time: the update key (auto updates)
+
+Verbly updates itself with [Sparkle](https://sparkle-project.org). Every update is signed with a
+free EdDSA key, and the app installs only updates signed with that key. It has nothing to do with
+Apple: no Developer ID and no notarization.
+
+```bash
+scripts/make-update-key.sh
+```
+
+It creates the key in your login keychain (macOS may ask whether `generate_keys` may use it:
+click **Always Allow**), writes the public half into `Verbly/Info.plist` (`SUPublicEDKey`), saves a
+backup of the private half in `~/Verbly-signing/sparkle-private-key.txt` and helps you copy it into
+the GitHub secret `SPARKLE_PRIVATE_KEY`. Then commit `Verbly/Info.plist`.
+
+Keep the backup private and never commit it: whoever has it can push updates to every Verbly.
+If you lose it, Verbly copies that have the old public key can no longer update themselves, and their
+users download the next version by hand once. On a new Mac, `scripts/make-update-key.sh` imports the
+backup from `~/Verbly-signing/` instead of making a new key.
+
+Until the key is set up, releases still build but cannot update themselves (the build shows a warning).
+
+## Auto updates
+
+How it works, so you know what each part is for:
+
+1. `scripts/build-release.sh` signs `Verbly-x.y.z.zip` with the update key and writes `appcast.xml`
+   next to it (`scripts/make-appcast.sh`): the version, the build number, the zip's link and its signature.
+   It also checks that the signature matches the public key built into the app.
+2. `appcast.xml` is attached to the release like the other files.
+3. When you press **Publish release**, the **Appcast** workflow copies the text under **What's new** into
+   `appcast.xml`, so the update window shows it. Editing the release text later updates it again.
+4. Every Verbly checks
+   `https://github.com/PatrikPavlin/Verbly/releases/latest/download/appcast.xml` once a day. That link always
+   points at the newest published release (not drafts or pre-releases). If its build number is higher than
+   the installed one, Verbly shows the update, then downloads the zip, checks its signature, replaces itself
+   and restarts.
+
+Updates keep Verbly's permissions, because every release is signed with the same certificate, and they do
+not need **Open Anyway** again: macOS only asks for files downloaded by a browser (or Homebrew).
+
+**The repository must be public** for auto updates: GitHub serves release files of a private repository
+only to people who are signed in, and Verbly is not. Until then, **Check for Updates...** shows an error.
+
+To test an update before you announce it: install the previous release from its `.dmg`, publish the new one,
+then click **Check for Updates...** in the old copy.
+
 ## Before every release
 
-1. Test the app on your Mac (Xcode, Cmd+R): dictation, Settings, the dictionary.
+1. Test the app on your Mac (Xcode, Cmd+R): dictation, Settings, the dictionary. **Cmd+U** runs the tests.
 2. Raise the version in `project.yml`:
    - `MARKETING_VERSION`: the version people see, for example `"0.1.0"` → `"0.2.0"`.
-   - `CURRENT_PROJECT_VERSION`: add 1, for example `"1"` → `"2"`.
+   - `CURRENT_PROJECT_VERSION`: add 1, for example `"1"` → `"2"`. Auto updates compare this number,
+     so a release that does not raise it reaches nobody. The GitHub build stops if you forget.
 3. Commit and push.
 
 The tag must match `MARKETING_VERSION`: version `0.2.0` is tag `v0.2.0`.
@@ -56,8 +104,10 @@ git push origin v0.1.0
 1. GitHub builds the app on one of its Macs (**Actions** tab, about 10 to 20 minutes).
    If the two signing secrets are missing, the run shows a warning and the build is ad-hoc signed.
 2. When it is green, open **Releases**. There is a **draft** release with
-   `Verbly-0.1.0.dmg`, `Verbly-0.1.0.zip` and `SHA256SUMS.txt` attached.
-3. Click the pencil, write what is new at the top, and press **Publish release**.
+   `Verbly-0.1.0.dmg`, `Verbly-0.1.0.zip`, `SHA256SUMS.txt` and `appcast.xml` attached.
+   If the `SPARKLE_PRIVATE_KEY` secret is missing, the build stops with an error instead.
+3. Click the pencil, write what is new under **What's new**, and press **Publish release**.
+   Everyone's Verbly offers the update within a day.
 
 To only check that the build works, without a release: **Actions > Release > Run workflow**.
 The files appear under **Artifacts** on that run's page.
@@ -71,9 +121,10 @@ scripts/build-release.sh
 ```
 
 The files are in `build/release/`. The script signs with **Verbly Release Signing** when it is in
-your keychain. Otherwise it signs ad-hoc and prints a warning. Then on GitHub: **Releases > Draft a new release**,
+your keychain. Otherwise it signs ad-hoc and prints a warning. It signs the update with the key from
+your keychain (see the update key above). Then on GitHub: **Releases > Draft a new release**,
 create the tag (for example `v0.1.0`), paste the text of `.github/release-notes.md`,
-attach the three files from `build/release/` and press **Publish release**.
+attach the four files from `build/release/` and press **Publish release**.
 
 The script uses Xcode from `/Applications` even when Terminal's tools point at the
 Command Line Tools ("tool 'xcodebuild' requires Xcode"). To fix that for good:
@@ -104,6 +155,11 @@ To see what users see, download the `.dmg` from the release page in Safari, then
   Open Anyway step too. Switching to it changes the signature once, so users grant the
   permissions one more time.
 - **Homebrew.** See the Homebrew section below.
+- **Checks on pull requests.** The **Build and test** workflow (`.github/workflows/pr-check.yml`) builds
+  Verbly and runs `VerblyTests` on a GitHub Mac for every pull request, and cancels its older run when you
+  push again. PRs that only change `.md` files, `design/` or `homebrew/` skip it. While the repository is
+  private, each run takes roughly 10 to 20 minutes of the free Mac allowance, which Mac minutes use up much faster than Linux ones.
+  A red check: open it, then **Summary > TestResults** has the full log.
 
 ## Homebrew
 

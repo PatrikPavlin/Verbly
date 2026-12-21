@@ -15,6 +15,9 @@ cask "verbly" do
     strategy :github_latest
   end
 
+  # Verbly updates itself (Sparkle), so a plain `brew upgrade` skips it. `brew upgrade --cask verbly` still updates it.
+  auto_updates true
+
   depends_on arch: :arm64
   depends_on macos: :sonoma
 

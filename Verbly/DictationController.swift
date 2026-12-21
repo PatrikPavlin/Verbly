@@ -6,6 +6,8 @@ enum SettingsKey {
     static let pushToTalkKey = "pushToTalkKey"
     static let model = "model"
     static let playSounds = "playSounds"       // on by default
+    static let startSound = "startSound"       // StartSound id; missing = Soft
+    static let stopSound = "stopSound"         // StopSound id; missing = Pop
     static let voiceCommands = "voiceCommands" // on by default
     static let aiCleanup = "aiCleanup"         // on by default
     static let cleanupModel = "cleanupModel"
@@ -77,11 +79,13 @@ final class DictationController: ObservableObject {
     private let pill = PillWindow()
     private let settingsWindow = SettingsWindow()
     private var recordingStart = Date()
+    /// Whether this recording began with a start sound, whose first 0.15 s are then dropped.
+    private var playedStartSound = false
     private var isStarting = false
 
-    /// The start sound is short, but the mic can pick it up from the speakers. Its 0.15 s
-    /// (16 kHz) are dropped from the recording, or a near-silent press could make Whisper
-    /// invent text ("Thank you.") instead of being skipped as silence.
+    /// The start sound is short (every choice is 0.15 s at most), but the mic can pick it up
+    /// from the speakers. Its 0.15 s (16 kHz) are dropped from the recording, or a near-silent
+    /// press could make Whisper invent text ("Thank you.") instead of being skipped as silence.
     private static let startSoundSamples = 2_400
 
     /// How long after a quick tap a second press turns on hands-free mode.
@@ -118,6 +122,12 @@ final class DictationController: ObservableObject {
     private var handsFreeEnabled: Bool { UserDefaults.standard.bool(forKey: SettingsKey.handsFree) }
 
     private var playsSounds: Bool { UserDefaults.standard.bool(forKey: SettingsKey.playSounds) }
+    private var startSound: StartSound {
+        StartSound.with(id: UserDefaults.standard.string(forKey: SettingsKey.startSound)) ?? .default
+    }
+    private var stopSound: StopSound {
+        StopSound.with(id: UserDefaults.standard.string(forKey: SettingsKey.stopSound)) ?? .default
+    }
     private var voiceCommandsEnabled: Bool { UserDefaults.standard.bool(forKey: SettingsKey.voiceCommands) }
     private var dictionaryHintsEnabled: Bool { UserDefaults.standard.bool(forKey: SettingsKey.dictionaryHints) }
 
@@ -454,7 +464,8 @@ final class DictationController: ObservableObject {
             lastError = "Microphone error: \(error.localizedDescription)"
             return
         }
-        if playsSounds { DictationSound.start.play() }
+        playedStartSound = playsSounds && startSound != .off
+        if playedStartSound { DictationSound.start(startSound).play() }
         lastError = nil
         recordingStart = Date()
         state = .recording
@@ -482,8 +493,8 @@ final class DictationController: ObservableObject {
         var samples = recorder.stop()
         endHandsFree()
 
-        if playsSounds {
-            DictationSound.stop.play()
+        if playsSounds { DictationSound.stop(stopSound).play() }
+        if playedStartSound {
             samples = Array(samples.dropFirst(Self.startSoundSamples))
         }
         let useVoiceCommands = voiceCommandsEnabled

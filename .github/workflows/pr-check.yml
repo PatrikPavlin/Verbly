@@ -1,0 +1,85 @@
+name: Build and test
+
+# Runs on every pull request: builds Verbly on a GitHub Mac and runs the unit tests
+# (VerblyTests), so a PR that breaks the build or the text processing shows a red check.
+#
+# Mac minutes on a private repository come out of a small free allowance (and use it up fast),
+# so a newer push to the same PR cancels the run that is still going, and PRs that only
+# change docs are skipped. On a public repository the minutes are free.
+
+on:
+  pull_request:
+    paths-ignore:
+      - "**.md"
+      - "design/**"
+      - "homebrew/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: macos-26 # Apple Silicon, Xcode 26 (mlx-swift-lm needs Swift 6.2)
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Check the scripts and Info.plist
+        run: |
+          for script in scripts/*.sh; do bash -n "$script"; done
+          plutil -lint Verbly/Info.plist
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Cache Swift packages
+        uses: actions/cache@v4
+        with:
+          path: build/DerivedData/SourcePackages
+          key: spm-${{ runner.os }}-${{ hashFiles('project.yml') }}
+          restore-keys: spm-${{ runner.os }}-
+
+      # MLX (AI cleanup) compiles Metal shaders, and Xcode 26 downloads the Metal Toolchain separately.
+      - name: Get the Metal Toolchain
+        run: |
+          if ! xcodebuild -showComponent MetalToolchain 2>/dev/null | grep -qi "status: installed"; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+
+      - name: Generate Verbly.xcodeproj
+        run: xcodegen generate --quiet
+
+      # Builds the app (Debug) and runs VerblyTests inside it. No signing on GitHub.
+      - name: Build and run the tests
+        run: |
+          set -o pipefail
+          mkdir -p build
+          xcodebuild test \
+            -project Verbly.xcodeproj \
+            -scheme Verbly \
+            -destination 'platform=macOS,arch=arm64' \
+            -derivedDataPath build/DerivedData \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            -resultBundlePath build/TestResults.xcresult \
+            CODE_SIGNING_ALLOWED=NO \
+            | tee build/xcodebuild.log | grep -E "error:|warning: .*Verbly/|Test Case .* failed|Executed|\*\* (TEST|BUILD) " || true
+          grep -q "\*\* TEST SUCCEEDED \*\*" build/xcodebuild.log
+
+      - name: Keep the test results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: TestResults
+          path: |
+            build/TestResults.xcresult
+            build/xcodebuild.log
+          if-no-files-found: ignore

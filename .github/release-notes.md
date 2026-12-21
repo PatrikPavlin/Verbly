@@ -30,8 +30,9 @@ once more, because they belong to the app's old identity.
 
 ## Updating from an older version
 
-Quit Verbly, replace it in Applications with the new one and open it (and click **Open Anyway** once more).
-Verbly keeps its permissions across updates.
+Verbly updates itself: it asks when a new version is out, or click the menu bar icon > **Check for Updates...**.
+It keeps its settings and permissions. (To update by hand instead: quit Verbly, replace it in Applications with
+the new one, open it and click **Open Anyway** once more.)
 
 If Verbly still asks for permissions that are switched on (this can happen once, when you update from an
 older version), click the menu bar icon > **Reset Verbly's permissions and restart**, then allow them again.
