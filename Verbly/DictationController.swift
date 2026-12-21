@@ -964,6 +964,9 @@ final class DictationController: ObservableObject {
             do {
                 let heard = try await transcriber.transcribe(anyLanguage: samples, language: spoken)
                 var text = Cleaner.basic(heard.text)
+                #if DEBUG
+                print("Verbly translate: Whisper heard [\(heard.language ?? "?")] \(text)")
+                #endif
                 if !text.isEmpty, Translation.needsTranslation(heard: heard.language, target: target) {
                     isPolishing = true
                     let source = heard.language ?? Translation.english.code
@@ -973,6 +976,9 @@ final class DictationController: ObservableObject {
                             notice = "Could not translate that, try again"
                             break
                         }
+                        #if DEBUG
+                        print("Verbly translate: \(step.from) > \(step.to) with \(translator.title): \(translated)")
+                        #endif
                         text = translated
                     }
                 }
