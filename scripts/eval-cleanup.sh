@@ -24,9 +24,8 @@ REPORT="$(pwd)/build/cleanup-eval.md"
 LOG="$(pwd)/build/cleanup-eval.log"
 rm -f "$REPORT"
 
-if [ ! -d Verbly.xcodeproj ]; then
-  xcodegen generate --quiet
-fi
+# Always regenerate: a branch with new Swift files needs them in the project.
+xcodegen generate --quiet
 
 echo "Running the cleanup test set with $MODEL. The first run builds the app, which takes a few minutes."
 
