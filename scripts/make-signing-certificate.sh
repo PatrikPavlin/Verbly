@@ -1,32 +1,41 @@
 #!/usr/bin/env bash
-# One time: creates the free, self-signed certificate that signs every Murmur release.
+# One time: creates the free, self-signed certificate that signs every Verbly release.
 #
 #   scripts/make-signing-certificate.sh
 #
-# Why: macOS remembers Murmur's Microphone, Accessibility and Input Monitoring permissions
+# Why: macOS remembers Verbly's Microphone, Accessibility and Input Monitoring permissions
 # by its signature. An ad-hoc signature is new with every build, so after each update macOS
-# forgets them. Signed with the same certificate every time, Murmur keeps them.
+# forgets them. Signed with the same certificate every time, Verbly keeps them.
 # (Users still click "Open Anyway" once per download; only the paid Apple Developer ID
 # removes that. See RELEASING.md.)
 #
 # What it does:
-#   1. Creates the certificate "Murmur Release Signing" (valid 20 years) with macOS's openssl.
+#   1. Creates the certificate "Verbly Release Signing" (valid 20 years) with macOS's openssl.
 #   2. Adds it to your login keychain, so scripts/build-release.sh signs with it.
-#   3. Saves a backup in ~/Murmur-signing/ (murmur-signing.p12 and password.txt) and helps you
+#   3. Saves a backup in ~/Verbly-signing/ (verbly-signing.p12 and password.txt) and helps you
 #      copy both into GitHub secrets, so the GitHub release build signs with it too.
 #
-# Keep ~/Murmur-signing/ private and never commit it: whoever has it can sign apps as Murmur.
+# Keep ~/Verbly-signing/ private and never commit it: whoever has it can sign apps as Verbly.
 # If you lose it, a new certificate works too, but every user then grants the permissions once more.
 set -euo pipefail
 
-NAME="Murmur Release Signing"
-OUT="${MURMUR_SIGNING_DIR:-$HOME/Murmur-signing}"
+NAME="Verbly Release Signing"
+OUT="${VERBLY_SIGNING_DIR:-$HOME/Verbly-signing}"
 KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
-P12="$OUT/murmur-signing.p12"
+P12="$OUT/verbly-signing.p12"
 # macOS's own openssl (LibreSSL). Homebrew's OpenSSL 3 makes .p12 files that
 # `security import` cannot read.
 OPENSSL=/usr/bin/openssl
 
+# The name from before the app was renamed. scripts/build-release.sh signs with it too.
+OLD_NAME="Murmur Release Signing"
+
+if security find-certificate -c "$OLD_NAME" "$KEYCHAIN" >/dev/null 2>&1; then
+    echo "The certificate \"$OLD_NAME\" (from before the rename) is in your login keychain."
+    echo "scripts/build-release.sh signs with it, so there is nothing to do. Keep using it:"
+    echo "a new certificate makes every user grant the permissions once more."
+    exit 0
+fi
 if security find-certificate -c "$NAME" "$KEYCHAIN" >/dev/null 2>&1; then
     echo "The certificate \"$NAME\" is already in your login keychain, so there is nothing to do."
     echo "Releases keep permissions only while they use the same certificate, so keep that one."
@@ -52,7 +61,7 @@ x509_extensions = ext
 
 [dn]
 CN = $NAME
-O = Murmur
+O = Verbly
 
 [ext]
 basicConstraints = critical,CA:false
@@ -87,18 +96,18 @@ echo "New repository secret. Make two secrets:"
 echo
 
 if ! command -v pbcopy >/dev/null || [ ! -t 0 ]; then
-    echo "  MURMUR_SIGNING_P12       the output of: base64 -i \"$P12\""
-    echo "  MURMUR_SIGNING_PASSWORD  the text in:   $OUT/password.txt"
+    echo "  VERBLY_SIGNING_P12       the output of: base64 -i \"$P12\""
+    echo "  VERBLY_SIGNING_PASSWORD  the text in:   $OUT/password.txt"
     exit 0
 fi
 
-read -r -p "Press Return to copy the first secret, MURMUR_SIGNING_P12, to the clipboard. "
+read -r -p "Press Return to copy the first secret, VERBLY_SIGNING_P12, to the clipboard. "
 base64 -i "$P12" | tr -d '\n' | pbcopy
-echo "Copied. Name: MURMUR_SIGNING_P12, Secret: paste (Cmd+V). Then Add secret."
+echo "Copied. Name: VERBLY_SIGNING_P12, Secret: paste (Cmd+V). Then Add secret."
 echo
-read -r -p "Press Return to copy the second secret, MURMUR_SIGNING_PASSWORD. "
+read -r -p "Press Return to copy the second secret, VERBLY_SIGNING_PASSWORD. "
 printf '%s' "$PASSWORD" | pbcopy
-echo "Copied. Name: MURMUR_SIGNING_PASSWORD, Secret: paste (Cmd+V). Then Add secret."
+echo "Copied. Name: VERBLY_SIGNING_PASSWORD, Secret: paste (Cmd+V). Then Add secret."
 echo
 read -r -p "Press Return to clear the clipboard. "
 printf '' | pbcopy

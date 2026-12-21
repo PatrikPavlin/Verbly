@@ -8,16 +8,16 @@ struct MenuView: View {
     var body: some View {
         switch controller.state {
         case .needsPermissions:
-            Text("Murmur needs permissions")
+            Text("Verbly needs permissions")
             Button("Open Microphone settings")        { Permissions.openSettings(.microphone) }
             Button("Open Input Monitoring settings")  { Permissions.openSettings(.inputMonitoring) }
             Button("Open Accessibility settings")     { Permissions.openSettings(.accessibility) }
-            Text("After granting Input Monitoring, restart Murmur.")
+            Text("After granting Input Monitoring, restart Verbly.")
             Button("Try again")                       { controller.start() }
-            Button("Restart Murmur")                  { Permissions.relaunch() }
+            Button("Restart Verbly")                  { Permissions.relaunch() }
             Divider()
-            Text("Switched on but Murmur still asks? (common after an update)")
-            Button("Reset Murmur's permissions and restart") { Permissions.resetAndRelaunch() }
+            Text("Switched on but Verbly still asks? (common after an update)")
+            Button("Reset Verbly's permissions and restart") { Permissions.resetAndRelaunch() }
         case .loadingModel:
             switch controller.loadPhase {
             case .downloading(let fraction):
@@ -58,7 +58,7 @@ struct MenuView: View {
         Divider()
         Button("Settings...") { controller.openSettings() }
             .keyboardShortcut(",")
-        Button("Quit Murmur") { NSApplication.shared.terminate(nil) }
+        Button("Quit Verbly") { NSApplication.shared.terminate(nil) }
             .keyboardShortcut("q")
     }
 }

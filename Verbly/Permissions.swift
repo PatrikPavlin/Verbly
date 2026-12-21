@@ -3,7 +3,7 @@ import ApplicationServices
 import AVFoundation
 import CoreGraphics
 
-/// The three permissions Murmur needs.
+/// The three permissions Verbly needs.
 ///
 /// | Permission       | Why                    | Where the user grants it                                |
 /// |------------------|------------------------|---------------------------------------------------------|
@@ -43,7 +43,7 @@ enum Permissions {
     // MARK: Relaunch
 
     /// macOS often lets an app use a new Input Monitoring permission only after it restarts.
-    /// Opens a fresh copy of Murmur, then quits this one.
+    /// Opens a fresh copy of Verbly, then quits this one.
     @MainActor
     static func relaunch() {
         let config = NSWorkspace.OpenConfiguration()
@@ -56,9 +56,9 @@ enum Permissions {
     // MARK: Reset
 
     /// After an update to a build with a different signature, System Settings can still show
-    /// Murmur switched on while macOS no longer applies it to this copy. Removing Murmur's
+    /// Verbly switched on while macOS no longer applies it to this copy. Removing Verbly's
     /// entries (as `tccutil reset` does in Terminal, no admin password needed) and restarting
-    /// lets Murmur ask again, and the new answer belongs to this copy.
+    /// lets Verbly ask again, and the new answer belongs to this copy.
     @MainActor
     static func resetAndRelaunch() {
         if let bundleID = Bundle.main.bundleIdentifier {

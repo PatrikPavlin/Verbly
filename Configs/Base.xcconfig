@@ -1,4 +1,4 @@
-// Shared build settings for the Murmur target.
+// Shared build settings for the Verbly target.
 //
 // macOS ties Microphone / Input Monitoring / Accessibility permissions to the
 // app's code signature. Sign every build with the same Apple Development team,

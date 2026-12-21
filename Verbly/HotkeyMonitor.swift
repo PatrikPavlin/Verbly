@@ -33,11 +33,11 @@ struct PushToTalkKey: Equatable {
 /// Needs the Input Monitoring permission.
 ///
 /// Only while the key is held, a second tap also sees normal keys:
-/// - Esc cancels the dictation. Murmur keeps the Esc to itself, so the app you are typing
+/// - Esc cancels the dictation. Verbly keeps the Esc to itself, so the app you are typing
 ///   in does not also get it. (Changing events needs the Accessibility permission.)
 /// - Any other key means the modifier was part of a shortcut (Option+arrow, Option+e for
 ///   an accent), so the dictation is dropped quietly and the key goes to the app as usual.
-/// Murmur never sees your typing while the key is up, except for Esc in hands-free mode
+/// Verbly never sees your typing while the key is up, except for Esc in hands-free mode
 /// (`watchesEscape`), where other keys still go straight to the app.
 final class HotkeyMonitor {
     var onPress: (() -> Void)?
@@ -180,7 +180,7 @@ final class HotkeyMonitor {
     }
 
     /// While a tap was turned off, its events were lost. If that included the key's release,
-    /// Murmur would think the key is still held and keep listening. Ask the keyboard instead.
+    /// Verbly would think the key is still held and keep listening. Ask the keyboard instead.
     private func resyncKey() {
         guard isDown, !CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(key.keyCode)) else { return }
         isDown = false

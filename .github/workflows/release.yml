@@ -1,6 +1,6 @@
 name: Release
 
-# Builds Murmur-<version>.dmg and .zip on a GitHub Mac with scripts/build-release.sh.
+# Builds Verbly-<version>.dmg and .zip on a GitHub Mac with scripts/build-release.sh.
 #
 # - Push a tag such as v0.1.0: builds, then creates a DRAFT release with the files attached.
 #   Check it on GitHub (Releases), then press "Publish release".
@@ -43,28 +43,29 @@ jobs:
           restore-keys: spm-${{ runner.os }}-
 
       # The self-signed certificate from scripts/make-signing-certificate.sh, so every release
-      # has the same signature and users keep Murmur's permissions after updating.
+      # has the same signature and users keep Verbly's permissions after updating.
       # Without the two secrets the build is ad-hoc signed (with a warning). See RELEASING.md.
       - name: Add the signing certificate
         env:
-          SIGNING_P12: ${{ secrets.MURMUR_SIGNING_P12 }}
-          SIGNING_PASSWORD: ${{ secrets.MURMUR_SIGNING_PASSWORD }}
+          # MURMUR_* are the secrets' names from before the rename; either pair works.
+          SIGNING_P12: ${{ secrets.VERBLY_SIGNING_P12 || secrets.MURMUR_SIGNING_P12 }}
+          SIGNING_PASSWORD: ${{ secrets.VERBLY_SIGNING_P12 && secrets.VERBLY_SIGNING_PASSWORD || secrets.MURMUR_SIGNING_PASSWORD }}
         run: |
           if [ -z "$SIGNING_P12" ]; then
-            echo "::warning::No MURMUR_SIGNING_P12 secret, so this build is ad-hoc signed and users lose Murmur's permissions when they update. See RELEASING.md."
+            echo "::warning::No VERBLY_SIGNING_P12 secret, so this build is ad-hoc signed and users lose Verbly's permissions when they update. See RELEASING.md."
             exit 0
           fi
-          keychain="$RUNNER_TEMP/murmur-signing.keychain-db"
+          keychain="$RUNNER_TEMP/verbly-signing.keychain-db"
           keychain_password="$(openssl rand -hex 24)"
-          printf '%s' "$SIGNING_P12" | base64 --decode > "$RUNNER_TEMP/murmur-signing.p12"
+          printf '%s' "$SIGNING_P12" | base64 --decode > "$RUNNER_TEMP/verbly-signing.p12"
           security create-keychain -p "$keychain_password" "$keychain"
           security set-keychain-settings -lut 21600 "$keychain"
           security unlock-keychain -p "$keychain_password" "$keychain"
-          security import "$RUNNER_TEMP/murmur-signing.p12" -k "$keychain" -P "$SIGNING_PASSWORD" -T /usr/bin/codesign
+          security import "$RUNNER_TEMP/verbly-signing.p12" -k "$keychain" -P "$SIGNING_PASSWORD" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
-          rm "$RUNNER_TEMP/murmur-signing.p12"
-          echo "MURMUR_REQUIRE_SIGNING=1" >> "$GITHUB_ENV"
+          rm "$RUNNER_TEMP/verbly-signing.p12"
+          echo "VERBLY_REQUIRE_SIGNING=1" >> "$GITHUB_ENV"
 
       - name: Build and pack
         run: scripts/build-release.sh
@@ -72,7 +73,7 @@ jobs:
       - name: Check that the tag matches the app version
         if: startsWith(github.ref, 'refs/tags/')
         run: |
-          expected="build/release/Murmur-${GITHUB_REF_NAME#v}.dmg"
+          expected="build/release/Verbly-${GITHUB_REF_NAME#v}.dmg"
           if [ ! -f "$expected" ]; then
             echo "::error::Tag $GITHUB_REF_NAME does not match MARKETING_VERSION in project.yml (built: $(ls build/release))"
             exit 1
@@ -81,13 +82,13 @@ jobs:
       - name: Keep the files on this run's page
         uses: actions/upload-artifact@v4
         with:
-          name: Murmur
+          name: Verbly
           path: build/release/
           if-no-files-found: error
 
       - name: Remove the signing keychain
         if: always()
-        run: security delete-keychain "$RUNNER_TEMP/murmur-signing.keychain-db" 2>/dev/null || true
+        run: security delete-keychain "$RUNNER_TEMP/verbly-signing.keychain-db" 2>/dev/null || true
 
       - name: Create a draft release
         if: startsWith(github.ref, 'refs/tags/')
@@ -96,5 +97,5 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" build/release/* \
             --draft \
-            --title "Murmur $GITHUB_REF_NAME" \
+            --title "Verbly $GITHUB_REF_NAME" \
             --notes-file .github/release-notes.md

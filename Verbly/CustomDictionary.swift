@@ -1,6 +1,6 @@
 import Foundation
 
-/// One custom dictionary entry: when Whisper writes `heard`, Murmur types `replacement`.
+/// One custom dictionary entry: when Whisper writes `heard`, Verbly types `replacement`.
 struct DictionaryEntry: Codable, Identifiable, Equatable {
     var id = UUID()
     var heard: String
@@ -87,7 +87,7 @@ final class CustomDictionary: ObservableObject {
         DictionaryEntry.apply(entries, to: text)
     }
 
-    /// The spellings to teach Whisper: every "Murmur types" word, each once, in list order.
+    /// The spellings to teach Whisper: every "Verbly types" word, each once, in list order.
     /// An entry with only the right side filled in is a hint and nothing else.
     var hintWords: [String] {
         DictionaryEntry.hintWords(from: entries)

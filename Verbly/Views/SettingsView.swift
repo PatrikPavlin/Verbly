@@ -143,11 +143,11 @@ struct SettingsView: View {
             }
 
             Section("General") {
-                Toggle("Launch Murmur at login", isOn: loginBinding)
+                Toggle("Launch Verbly at login", isOn: loginBinding)
 
                 if loginItemStatus == .requiresApproval {
                     HStack {
-                        Text("Approve Murmur in System Settings > General > Login Items.")
+                        Text("Approve Verbly in System Settings > General > Login Items.")
                             .font(.caption)
                         Spacer()
                         Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }
@@ -184,7 +184,7 @@ struct SettingsView: View {
             .disabled(controller.state == .recording)
 
             if !chosenIsConnected {
-                Text("That mic is not connected, so Murmur uses the macOS default input until it is back.")
+                Text("That mic is not connected, so Verbly uses the macOS default input until it is back.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -331,7 +331,7 @@ struct DictionarySettingsView: View {
         Form {
             Section {
                 Toggle("Teach Whisper these words", isOn: $dictionaryHints)
-                Text("Whisper hears the \"Murmur types\" words as a hint before each dictation, so it spells them right more often. To only teach a word, leave \"Whisper writes\" empty.")
+                Text("Whisper hears the \"Verbly types\" words as a hint before each dictation, so it spells them right more often. To only teach a word, leave \"Whisper writes\" empty.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -347,7 +347,7 @@ struct DictionarySettingsView: View {
                         TextField("Whisper writes", text: $entry.heard, prompt: Text("(optional)"))
                         Image(systemName: "arrow.right")
                             .foregroundStyle(.secondary)
-                        TextField("Murmur types", text: $entry.replacement, prompt: Text("SwiftUI"))
+                        TextField("Verbly types", text: $entry.replacement, prompt: Text("SwiftUI"))
                         Button {
                             dictionary.removeEntry(entry.id)
                         } label: {

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The floating pill. Small and dark, like a Dynamic Island at the bottom of the screen:
 /// a live waveform while recording (with a lock in hands-free mode), then soft pulsing
-/// dots while Murmur transcribes and polishes the text.
+/// dots while Verbly transcribes and polishes the text.
 struct PillView: View {
     @ObservedObject var controller: DictationController
     @ObservedObject var levels: AudioLevels
