@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The parts of Settings, in the order of the sidebar.
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case dictation, commands, cleanup, voiceEdit, speech, dictionary, general
+    case dictation, commands, cleanup, voiceEdit, translate, speech, dictionary, general
 
     var id: String { rawValue }
 
@@ -13,6 +13,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .commands:   return "Voice commands"
         case .cleanup:    return "AI cleanup"
         case .voiceEdit:  return "Voice edit"
+        case .translate:  return "Translate"
         case .speech:     return "Speech model"
         case .dictionary: return "Dictionary"
         case .general:    return "General"
@@ -25,6 +26,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .commands:   return "text.bubble"
         case .cleanup:    return "sparkles"
         case .voiceEdit:  return "pencil.line"
+        case .translate:  return "globe"
         case .speech:     return "cpu"
         case .dictionary: return "character.book.closed"
         case .general:    return "gearshape"
@@ -37,6 +39,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .commands:   return "Punctuation and editing by voice while you dictate."
         case .cleanup:    return "A small language model that tidies what you said, on your Mac."
         case .voiceEdit:  return "Select text anywhere and say how to change it."
+        case .translate:  return "Speak one language, and Verbly types another."
         case .speech:     return "The Whisper model that turns your voice into text."
         case .dictionary: return "Names and words Whisper keeps getting wrong."
         case .general:    return "Login, storage and updates."
@@ -107,6 +110,12 @@ struct SettingsView: View {
         .onChange(of: controller.cleanupStatus) {
             if controller.cleanupStatus == .ready { controller.refreshUnusedModels() }
         }
+        .onChange(of: controller.translatorStatus) {
+            if controller.translatorStatus == .ready { controller.refreshUnusedModels() }
+        }
+        .onChange(of: controller.translator) {
+            controller.refreshUnusedModels()
+        }
     }
 
     @ViewBuilder
@@ -116,6 +125,7 @@ struct SettingsView: View {
         case .commands:   commandsPane
         case .cleanup:    cleanupPane
         case .voiceEdit:  voiceEditPane
+        case .translate:  translatePane
         case .speech:     speechPane
         case .dictionary: DictionarySettingsView(dictionary: controller.dictionary)
         case .general:    generalPane
@@ -241,10 +251,11 @@ struct SettingsView: View {
                           caption: "Removes filler words and false starts and fixes punctuation. It never answers what you say.",
                           isOn: aiCleanupBinding)
 
-                // Voice edit uses the same model, so the picker stays while either is on.
-                if aiCleanup || controller.voiceEditEnabled {
+                // Voice edit (and translate mode, if set to) uses the same model, so the
+                // picker stays while any of them is on.
+                if controller.wantsAIModel {
                     CardDivider()
-                    SettingRow("Model", caption: aiCleanup ? nil : "Used by voice edit.") {
+                    SettingRow("Model", caption: aiCleanup ? nil : "Used by voice edit or translation.") {
                         Picker("Model", selection: cleanupModelBinding) {
                             ForEach(CleanupModel.all) { model in
                                 Text(model.title).tag(model.id)
@@ -311,6 +322,118 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+
+    // MARK: Translate
+
+    private var translatePane: some View {
+        Group {
+            SettingsCard {
+                ToggleRow("Speak one language, type another",
+                          caption: "Hold the translate key and speak. Verbly types what you said in the language you pick. Your push-to-talk key works exactly as before.",
+                          isOn: translateBinding)
+
+                if controller.translateEnabled {
+                    CardDivider()
+                    SettingRow("Translate key",
+                               caption: controller.translateKey == .fn
+                                   ? "Picking a key another feature uses swaps the two. " + Self.fnNote
+                                   : "Picking a key another feature uses swaps the two.") {
+                        Picker("Translate key", selection: translateKeyBinding) {
+                            ForEach(PushToTalkKey.all, id: \.id) { key in
+                                Text(key.name).tag(key.id)
+                            }
+                        }
+                        .compactMenuPicker()
+                        .disabled(controller.state == .recording)
+                    }
+                    CardDivider()
+                    SettingRow("Type in",
+                               caption: Translation.translates(target: controller.translateTarget)
+                                   ? nil
+                                   : "No translation: types what you said in the language you said it.") {
+                        Picker("Type in", selection: translateTargetBinding) {
+                            Text("Same language").tag(Translation.sameLanguage)
+                            Divider()
+                            ForEach(Translation.languages) { language in
+                                Text(language.name).tag(language.code)
+                            }
+                        }
+                        .compactMenuPicker()
+                    }
+                    CardDivider()
+                    SettingRow("I speak",
+                               caption: "Auto-detect works for most sentences. Pick your language if short phrases come out wrong, or if it mixes up similar languages such as Slovene and Croatian.") {
+                        Picker("I speak", selection: translateSpokenBinding) {
+                            Text("Auto-detect").tag(Translation.autoDetect)
+                            Divider()
+                            ForEach(Translation.languages) { language in
+                                Text(language.name).tag(language.code)
+                            }
+                        }
+                        .compactMenuPicker()
+                    }
+                }
+            }
+
+            if controller.translateEnabled {
+                translateModels
+            }
+        }
+    }
+
+    /// What translate mode needs: a speech model for other languages, and its translation model.
+    @ViewBuilder
+    private var translateModels: some View {
+        if !Translation.canHear(spoken: controller.translateSpoken, model: controller.model) {
+            SettingsCard {
+                SettingRow("Needs a speech model for other languages",
+                           caption: "\(controller.model.title) understands English only. Large v3 understands about 100 languages. Dictation keeps working the same with it.") {
+                    Button("Use Large v3") { controller.setModel(.large) }
+                        .buttonStyle(.soft)
+                        .disabled(!controller.canChangeModel)
+                }
+                if controller.state == .loadingModel {
+                    loadProgress
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 11)
+                }
+            }
+        }
+
+        if Translation.translates(target: controller.translateTarget) {
+            SectionLabel("Translation model")
+            SettingsCard {
+                SettingRow("Model",
+                           caption: controller.translator == .translateGemma
+                               ? "Made for translation and much more accurate. About 2.2 GB, downloaded once, loaded only while this is on."
+                               : "Uses the model from AI cleanup (\(controller.cleanupModel.title)). No extra download, but small general models translate less accurately.") {
+                    Picker("Model", selection: translatorBinding) {
+                        ForEach(Translator.allCases) { translator in
+                            Text(translator.title).tag(translator.id)
+                        }
+                    }
+                    .compactMenuPicker()
+                }
+                Group {
+                    if controller.translator == .translateGemma {
+                        modelStatusView(controller.translatorStatus,
+                                        model: .translateGemma,
+                                        retry: { controller.loadTranslatorModel() })
+                    } else {
+                        cleanupStatusView
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.bottom, controller.activeTranslatorStatus == .off ? 0 : 11)
+            }
+        }
+
+        if controller.translatesWith == .translateGemma, DictationController.parksTranslator {
+            Footnote("This Mac has less than 12 GB of memory, so TranslateGemma leaves memory 2 minutes after your last translation and loads again while you speak. The first translation after a break takes a few seconds longer.")
+        }
+        Footnote("Double-tap for hands-free and Esc to cancel work here too. Voice commands and AI cleanup are made for English dictation, so they are skipped; the dictionary still applies.")
+        PrivacyNote(text: "Speech and translation both run on your Mac. Nothing you say leaves it.")
     }
 
     // MARK: Speech model
@@ -515,23 +638,32 @@ struct SettingsView: View {
         }
     }
 
-    @ViewBuilder
     private var cleanupStatusView: some View {
-        switch controller.cleanupStatus {
+        modelStatusView(controller.cleanupStatus, model: controller.cleanupModel,
+                        retry: { controller.loadCleanupModel() })
+    }
+
+    /// Download progress, loading, ready or failed, for an AI model.
+    @ViewBuilder
+    private func modelStatusView(_ status: CleanupStatus, model: CleanupModel,
+                                 retry: @escaping () -> Void) -> some View {
+        switch status {
         case .off:
             EmptyView()
         case .downloading(let fraction):
-            ProgressBar(title: "Downloading \(controller.cleanupModel.title)", fraction: fraction)
+            ProgressBar(title: "Downloading \(model.title)", fraction: fraction)
         case .loading:
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text("Loading the model. Dictation works meanwhile, without AI cleanup or voice edit.")
+                Text(model.isTranslator
+                     ? "Loading the model. Dictation works meanwhile."
+                     : "Loading the model. Dictation works meanwhile, without AI cleanup or voice edit.")
                     .fixedSize(horizontal: false, vertical: true)
             }
             .font(.system(size: 11))
             .foregroundStyle(Theme.secondaryText)
         case .ready:
-            Label(controller.cleanupModel.detail, systemImage: "checkmark.circle.fill")
+            Label(model.detail, systemImage: "checkmark.circle.fill")
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -542,7 +674,7 @@ struct SettingsView: View {
                     .foregroundStyle(Theme.danger)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer()
-                Button("Try Again") { controller.loadCleanupModel() }
+                Button("Try Again", action: retry)
                     .buttonStyle(.soft)
             }
             .font(.system(size: 11))
@@ -570,6 +702,45 @@ struct SettingsView: View {
             get: { controller.voiceEditKey.id },
             set: { id in
                 if let key = PushToTalkKey.with(id: id) { controller.setVoiceEditKey(key) }
+            }
+        )
+    }
+
+    private var translateBinding: Binding<Bool> {
+        Binding(
+            get: { controller.translateEnabled },
+            set: { controller.setTranslate($0) }
+        )
+    }
+
+    private var translateKeyBinding: Binding<String> {
+        Binding(
+            get: { controller.translateKey.id },
+            set: { id in
+                if let key = PushToTalkKey.with(id: id) { controller.setKey(key, for: .translate) }
+            }
+        )
+    }
+
+    private var translateTargetBinding: Binding<String> {
+        Binding(
+            get: { controller.translateTarget },
+            set: { controller.setTranslateTarget($0) }
+        )
+    }
+
+    private var translateSpokenBinding: Binding<String> {
+        Binding(
+            get: { controller.translateSpoken },
+            set: { controller.setTranslateSpoken($0) }
+        )
+    }
+
+    private var translatorBinding: Binding<String> {
+        Binding(
+            get: { controller.translator.id },
+            set: { id in
+                if let translator = Translator.with(id: id) { controller.setTranslator(translator) }
             }
         )
     }

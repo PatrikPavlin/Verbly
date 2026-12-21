@@ -22,12 +22,13 @@ extension DictationController {
         case .error:
             return StatusSummary(title: "Something went wrong", color: Theme.danger)
         case .recording:
-            let what = isEditing ? "Listening for an edit" : "Listening"
+            let what = isEditing ? "Listening for an edit" : isTranslating ? "Listening to translate" : "Listening"
             return StatusSummary(title: recordingMode == .locked ? "\(what), hands-free" : what,
                                  color: Theme.listening, pulsing: true)
         case .transcribing:
             if isPolishing {
-                return StatusSummary(title: isEditing ? "Editing" : "Polishing", color: Theme.busy, pulsing: true)
+                let title = isEditing ? "Editing" : isTranslating ? "Translating" : "Polishing"
+                return StatusSummary(title: title, color: Theme.busy, pulsing: true)
             }
             return StatusSummary(title: "Transcribing", color: Theme.busy, pulsing: true)
         case .idle:

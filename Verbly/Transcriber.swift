@@ -2,21 +2,29 @@ import Foundation
 import WhisperKit
 
 /// A Whisper model the user can pick in Settings. `id` is the WhisperKit model name.
-/// Verbly is English only: the language is forced to English, so the multilingual
-/// large models work too (there is no English-only large model).
+/// Dictation is English only: the language is forced to English, so the multilingual
+/// large models work too (there is no English-only large model). Only translate mode
+/// uses other languages, and only with a `multilingual` model.
 struct WhisperModel: Identifiable, Equatable {
     let id: String
     let title: String
     let detail: String
+    /// Knows about 100 languages. The ".en" models know English only.
+    let multilingual: Bool
 
     static let base = WhisperModel(id: "base.en", title: "Base (English)",
-                                   detail: "Small download and fast, but makes more mistakes.")
+                                   detail: "Small download and fast, but makes more mistakes.",
+                                   multilingual: false)
     static let small = WhisperModel(id: "small.en", title: "Small (English)",
-                                    detail: "Good balance of speed and accuracy.")
+                                    detail: "Good balance of speed and accuracy.",
+                                    multilingual: false)
+    // Both large models are Large v3 Turbo (OpenAI's 2024-09-30 release), in two builds.
     static let large = WhisperModel(id: "large-v3-v20240930_626MB", title: "Large v3 (626 MB)",
-                                    detail: "Most accurate for its size. Recommended.")
+                                    detail: "Most accurate for its size. Recommended.",
+                                    multilingual: true)
     static let largeTurbo = WhisperModel(id: "large-v3-v20240930_turbo", title: "Large v3 Turbo",
-                                         detail: "Fastest large model, for Macs with 16 GB of memory or more.")
+                                         detail: "Fastest large model, for Macs with 16 GB of memory or more.",
+                                         multilingual: true)
 
     static let all: [WhisperModel] = [.base, .small, .large, .largeTurbo]
     static let `default` = WhisperModel.base
@@ -93,8 +101,7 @@ actor Transcriber {
         guard let pipe else { throw TranscriberError.notLoaded }
 
         // 1. Skip near-silence. Whisper hallucinates ("Thank you.") on silence.
-        let rms = sqrt(samples.reduce(0) { $0 + $1 * $1 } / Float(max(samples.count, 1)))
-        guard rms > 0.003 else { return "" }
+        guard !Self.isSilent(samples) else { return "" }
 
         // 2. Transcribe, with the dictionary words as a prompt.
         let prompt = prompt(for: hints, tokenizer: pipe.tokenizer)
@@ -108,6 +115,42 @@ actor Transcriber {
             text = try await run(pipe, samples, decodeOptions)
         }
         return text
+    }
+
+    /// True for near-silence, which is not transcribed.
+    static func isSilent(_ samples: [Float]) -> Bool {
+        let rms = sqrt(samples.reduce(0) { $0 + $1 * $1 } / Float(max(samples.count, 1)))
+        return rms <= 0.003
+    }
+
+    /// What Whisper heard in translate mode: the text in the language it was spoken, and
+    /// that language's code ("sl"). WhisperKit falls back to "en" if it cannot tell.
+    struct Heard: Sendable {
+        let text: String
+        let language: String?
+    }
+
+    /// Translate mode: writes down what was said in the language it was said in.
+    /// `language` nil = Whisper detects it (one short extra step).
+    ///
+    /// Dictation never comes here; it uses `transcribe(_:hints:)`, which forces English.
+    /// There is no dictionary prompt: it is English text and could pull Whisper toward
+    /// English. The dictionary is still applied to the result.
+    func transcribe(anyLanguage samples: [Float], language: String?) async throws -> Heard {
+        guard let pipe else { throw TranscriberError.notLoaded }
+        guard !Self.isSilent(samples) else { return Heard(text: "", language: language) }
+
+        let options = DecodingOptions(
+            task: .transcribe,
+            language: language,
+            detectLanguage: language == nil,
+            skipSpecialTokens: true,
+            withoutTimestamps: true
+        )
+        let results = try await pipe.transcribe(audioArray: samples, decodeOptions: options)
+        let text = results.map(\.text).joined(separator: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return Heard(text: text, language: language ?? results.first?.language)
     }
 
     /// The last prompt, so the words are not tokenized again on every dictation.
@@ -170,7 +213,7 @@ actor Transcriber {
         }
     }
 
-    /// English only: no language detection, which is faster and avoids short clips being
+    /// Dictation is English only: no language detection, which is faster and avoids short clips being
     /// mistaken for another language. `skipSpecialTokens` keeps tokens like <|en|> and
     /// <|0.00|> out of the text.
     private var decodeOptions: DecodingOptions {

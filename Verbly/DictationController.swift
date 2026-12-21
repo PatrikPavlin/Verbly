@@ -18,6 +18,11 @@ enum SettingsKey {
     static let voiceEdit = "voiceEdit"         // on by default
     static let voiceEditKey = "voiceEditKey"   // PushToTalkKey id; missing = Right Command
     static let streaming = "streamingTranscription" // off by default
+    static let translate = "translate"         // off by default
+    static let translateKey = "translateKey"   // PushToTalkKey id; missing = Right Control
+    static let translateTarget = "translateTarget" // language code or "same"; missing = English
+    static let translateSpoken = "translateSpoken" // language code or "auto"; missing = auto
+    static let translator = "translator"       // Translator id; missing = TranslateGemma
 }
 
 /// The state machine that wires everything together:
@@ -26,7 +31,8 @@ enum SettingsKey {
 ///                      └── needsPermissions / error
 ///
 /// The same states serve voice edit (`isEditing`): the recording is an instruction, and
-/// "transcribing" also covers the AI rewrite of the selected text.
+/// "transcribing" also covers the AI rewrite of the selected text. Translate mode
+/// (`isTranslating`) works the same way, with the translation as the AI step.
 ///
 /// The AI cleanup model loads on the side and never blocks dictation: until it is
 /// ready (or if it fails), the rule-based cleaner alone is used.
@@ -60,6 +66,18 @@ final class DictationController: ObservableObject {
     @Published private(set) var voiceEditKey: PushToTalkKey
     /// True while recording or carrying out a voice edit instead of a dictation.
     @Published private(set) var isEditing = false
+    /// Translate mode on or off, its key, and what you speak and want typed. Off by default.
+    @Published private(set) var translateEnabled: Bool
+    @Published private(set) var translateKey: PushToTalkKey
+    /// A language code, or `Translation.sameLanguage`.
+    @Published private(set) var translateTarget: String
+    /// A language code, or `Translation.autoDetect`.
+    @Published private(set) var translateSpoken: String
+    @Published private(set) var translator: Translator
+    /// TranslateGemma, when it is the translator. The cleanup model's is `cleanupStatus`.
+    @Published private(set) var translatorStatus: CleanupStatus = .off
+    /// True while recording or carrying out a translation instead of a dictation.
+    @Published private(set) var isTranslating = false
     /// A short message in the pill ("Select some text first"), gone after a moment.
     @Published private(set) var pillNotice: String?
 
@@ -87,6 +105,22 @@ final class DictationController: ObservableObject {
     private let recorder = AudioRecorder()
     private let transcriber = Transcriber()
     private let cleaner = LLMCleaner()
+    /// TranslateGemma, loaded only while translate mode uses it.
+    private let translationModel = LLMCleaner()
+    private var translatorLoad: Task<Void, Never>?
+    /// On Macs with little memory TranslateGemma is "parked": out of memory while you do
+    /// not translate, loaded again when you press the translate key (see `parksTranslator`).
+    private(set) var translatorParked = false
+    private var translatorParkTimer: Task<Void, Never>?
+    /// Loads a parked TranslateGemma while you speak. The translation waits for it.
+    private var translatorWake: Task<Void, Never>?
+
+    /// With 8 GB, Whisper Large, the cleanup model and TranslateGemma (about 2.5 GB in
+    /// memory) together made the Mac swap and lag. There, TranslateGemma leaves memory
+    /// 2 minutes after the last translation, and loads again (from disk, a few seconds)
+    /// while you speak the next one. With 16 GB or more it stays loaded.
+    static let parksTranslator = ProcessInfo.processInfo.physicalMemory < 12 * 1024 * 1024 * 1024
+    private static let translatorIdleTime: Duration = .seconds(120)
     /// Transcribes while you talk, when streaming is on. One per dictation.
     private var streaming: StreamingSession?
     private var cleanupLoad: Task<Void, Never>?
@@ -137,8 +171,15 @@ final class DictationController: ObservableObject {
         let dictationKey = PushToTalkKey.with(id: defaults.string(forKey: SettingsKey.pushToTalkKey)) ?? .rightOption
         pushToTalkKey = dictationKey
         voiceEditEnabled = defaults.bool(forKey: SettingsKey.voiceEdit)
-        voiceEditKey = PushToTalkKey.editKey(savedID: defaults.string(forKey: SettingsKey.voiceEditKey),
-                                             dictationKey: dictationKey)
+        let editKey = PushToTalkKey.editKey(savedID: defaults.string(forKey: SettingsKey.voiceEditKey),
+                                            dictationKey: dictationKey)
+        voiceEditKey = editKey
+        translateEnabled = defaults.bool(forKey: SettingsKey.translate) // missing = off
+        translateKey = PushToTalkKey.translateKey(savedID: defaults.string(forKey: SettingsKey.translateKey),
+                                                  taken: [dictationKey, editKey])
+        translateTarget = defaults.string(forKey: SettingsKey.translateTarget) ?? Translation.defaultTarget
+        translateSpoken = defaults.string(forKey: SettingsKey.translateSpoken) ?? Translation.autoDetect
+        translator = Translator.with(id: defaults.string(forKey: SettingsKey.translator)) ?? .default
         model = WhisperModel.with(id: defaults.string(forKey: SettingsKey.model)) ?? .default
         cleanupModel = CleanupModel.with(id: defaults.string(forKey: SettingsKey.cleanupModel)) ?? .default
         microphoneUID = defaults.string(forKey: SettingsKey.microphone)
@@ -146,8 +187,23 @@ final class DictationController: ObservableObject {
     }
 
     var aiCleanupEnabled: Bool { UserDefaults.standard.bool(forKey: SettingsKey.aiCleanup) }
-    /// AI cleanup and voice edit share one model, loaded while either is on.
-    private var wantsAIModel: Bool { aiCleanupEnabled || voiceEditEnabled }
+    /// AI cleanup and voice edit share one model, loaded while either is on (and for
+    /// translate mode when it translates with that model).
+    var wantsAIModel: Bool {
+        aiCleanupEnabled || voiceEditEnabled || (translatesWith == .cleanupModel)
+    }
+    /// TranslateGemma is loaded only while translate mode translates with it.
+    private var wantsTranslatorModel: Bool { translatesWith == .translateGemma }
+    /// The model translate mode needs right now, or nil when it needs none (off, or
+    /// "Type in" is "Same language").
+    var translatesWith: Translator? {
+        guard translateEnabled, Translation.translates(target: translateTarget) else { return nil }
+        return translator
+    }
+    /// Where the model that translates is.
+    var activeTranslatorStatus: CleanupStatus {
+        translator == .translateGemma ? translatorStatus : cleanupStatus
+    }
     private var appStylesEnabled: Bool { UserDefaults.standard.bool(forKey: SettingsKey.appStyles) }
     private var handsFreeEnabled: Bool { UserDefaults.standard.bool(forKey: SettingsKey.handsFree) }
 
@@ -211,6 +267,7 @@ final class DictationController: ObservableObject {
 
             hotkey.key = pushToTalkKey
             hotkey.editKey = voiceEditEnabled ? voiceEditKey : nil
+            hotkey.translateKey = translateEnabled ? translateKey : nil
             hotkey.onPress    = { [weak self] role in self?.keyPressed(role) }
             hotkey.onRelease  = { [weak self] _ in self?.keyReleased() }
             hotkey.onCancel   = { [weak self] in self?.cancelRecording(quietly: false) }
@@ -225,6 +282,7 @@ final class DictationController: ObservableObject {
             state = .idle
             // Only the first time: "Try again" must not start a second download.
             if wantsAIModel, cleanupLoad == nil { loadCleanupModel() }
+            if wantsTranslatorModel, translatorLoad == nil { loadTranslatorModel() }
         }
     }
 
@@ -235,14 +293,44 @@ final class DictationController: ObservableObject {
     }
 
     /// Takes effect right away: the next key press uses the new key.
-    /// Picking the voice edit key swaps the two keys.
+    /// Picking the voice edit or translate key swaps the two keys.
     func setPushToTalkKey(_ key: PushToTalkKey) {
-        guard key != pushToTalkKey, state != .recording else { return }
-        let old = pushToTalkKey
-        pushToTalkKey = key
-        hotkey.key = key
-        UserDefaults.standard.set(key.id, forKey: SettingsKey.pushToTalkKey)
-        if voiceEditKey == key { setVoiceEditKey(old) }
+        setKey(key, for: .dictate)
+    }
+
+    func key(for role: HotkeyRole) -> PushToTalkKey {
+        switch role {
+        case .dictate:   return pushToTalkKey
+        case .edit:      return voiceEditKey
+        case .translate: return translateKey
+        }
+    }
+
+    /// Each role has its own key, so picking a key that another role uses swaps the two.
+    func setKey(_ key: PushToTalkKey, for role: HotkeyRole) {
+        let old = self.key(for: role)
+        guard key != old, state != .recording else { return }
+        if let other = HotkeyRole.allCases.first(where: { $0 != role && self.key(for: $0) == key }) {
+            store(old, for: other)
+        }
+        store(key, for: role)
+    }
+
+    private func store(_ key: PushToTalkKey, for role: HotkeyRole) {
+        switch role {
+        case .dictate:
+            pushToTalkKey = key
+            hotkey.key = key
+            UserDefaults.standard.set(key.id, forKey: SettingsKey.pushToTalkKey)
+        case .edit:
+            voiceEditKey = key
+            hotkey.editKey = voiceEditEnabled ? key : nil
+            UserDefaults.standard.set(key.id, forKey: SettingsKey.voiceEditKey)
+        case .translate:
+            translateKey = key
+            hotkey.translateKey = translateEnabled ? key : nil
+            UserDefaults.standard.set(key.id, forKey: SettingsKey.translateKey)
+        }
     }
 
     // MARK: Voice edit settings
@@ -255,16 +343,113 @@ final class DictationController: ObservableObject {
         updateAIModel()
     }
 
-    /// Picking the push-to-talk key swaps the two keys.
+    /// Picking the push-to-talk or translate key swaps the two keys.
     func setVoiceEditKey(_ key: PushToTalkKey) {
-        guard key != voiceEditKey, state != .recording else { return }
-        if key == pushToTalkKey {
-            setPushToTalkKey(voiceEditKey) // swaps, and comes back here with the old key
+        setKey(key, for: .edit)
+    }
+
+    // MARK: Translate settings
+
+    func setTranslate(_ enabled: Bool) {
+        guard enabled != translateEnabled else { return }
+        translateEnabled = enabled
+        UserDefaults.standard.set(enabled, forKey: SettingsKey.translate)
+        hotkey.translateKey = enabled ? translateKey : nil
+        updateTranslationModels()
+    }
+
+    func setTranslateTarget(_ code: String) {
+        guard code != translateTarget else { return }
+        translateTarget = code
+        UserDefaults.standard.set(code, forKey: SettingsKey.translateTarget)
+        updateTranslationModels()
+    }
+
+    func setTranslateSpoken(_ code: String) {
+        guard code != translateSpoken else { return }
+        translateSpoken = code
+        UserDefaults.standard.set(code, forKey: SettingsKey.translateSpoken)
+    }
+
+    func setTranslator(_ newTranslator: Translator) {
+        guard newTranslator != translator else { return }
+        translator = newTranslator
+        UserDefaults.standard.set(newTranslator.id, forKey: SettingsKey.translator)
+        updateTranslationModels()
+    }
+
+    /// Loads what translate mode needs now and frees what nothing uses any more.
+    private func updateTranslationModels() {
+        updateAIModel()
+        if wantsTranslatorModel {
+            if translatorStatus == .off { loadTranslatorModel() }
+        } else if translatorStatus != .off || translatorLoad != nil {
+            translatorLoad?.cancel()
+            translatorLoad = nil
+            translatorParkTimer?.cancel()
+            translatorParkTimer = nil
+            translatorWake = nil
+            translatorParked = false
+            translatorStatus = .off
+            Task { await translationModel.unload() }
+        }
+    }
+
+    /// Low-memory Macs only: unload TranslateGemma once it has not been used for a while.
+    private func scheduleTranslatorPark() {
+        guard Self.parksTranslator else { return }
+        translatorParkTimer?.cancel()
+        translatorParkTimer = Task {
+            try? await Task.sleep(for: Self.translatorIdleTime)
+            guard !Task.isCancelled, translatorStatus == .ready, translatorWake == nil,
+                  !(isTranslating && state != .idle) else { return }
+            translatorParked = true
+            await translationModel.unload()
+        }
+    }
+
+    /// The translate key was pressed: load a parked TranslateGemma while you speak.
+    private func wakeTranslator() {
+        translatorParkTimer?.cancel()
+        translatorParkTimer = nil
+        guard translatorParked, translatorWake == nil else { return }
+        translatorWake = Task {
+            try? await translationModel.load(.translateGemma, onProgress: { _ in })
+            translatorParked = false
+            translatorWake = nil // the translation waiting on it keeps its own reference
+            scheduleTranslatorPark() // in case the recording was cancelled
+        }
+    }
+
+    /// Loads TranslateGemma in the background; the first time it downloads about 2.2 GB.
+    func loadTranslatorModel() {
+        translatorLoad?.cancel()
+        translatorStatus = .loading
+        translatorLoad = Task {
+            do {
+                try await translationModel.load(.translateGemma, onProgress: { status in
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated { self.showTranslatorProgress(status) }
+                    }
+                })
+                guard !Task.isCancelled else { return }
+                translatorStatus = .ready
+                translatorParked = false
+                scheduleTranslatorPark()
+            } catch {
+                guard !Task.isCancelled else { return }
+                translatorStatus = .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    private func showTranslatorProgress(_ status: CleanupStatus) {
+        guard wantsTranslatorModel, translatorStatus != .ready else { return }
+        if case .downloading(let old) = translatorStatus, case .downloading(let new) = status,
+           Int(old * 100) == Int(new * 100) {
             return
         }
-        voiceEditKey = key
-        UserDefaults.standard.set(key.id, forKey: SettingsKey.voiceEditKey)
-        hotkey.editKey = voiceEditEnabled ? key : nil
+        if translatorStatus != status { translatorStatus = status }
     }
 
     /// Takes effect on the next recording. nil = follow the macOS default input.
@@ -402,9 +587,16 @@ final class DictationController: ObservableObject {
             hubCache: ModelStorage.defaultHubCache,
             cleanupModels: CleanupModel.all.compactMap { model in
                 model.repoID.map { (title: "AI cleanup: \(model.title)", repo: $0) }
-            },
+            } + unusedTranslatorModels,
             keepCleanupRepo: cleanupModel.repoID ?? ""
         )
+    }
+
+    /// TranslateGemma can be deleted when it is not the picked translator. While it is,
+    /// it stays, even with translate mode off (like the picked cleanup model).
+    private var unusedTranslatorModels: [(title: String, repo: String)] {
+        guard translator != .translateGemma, let repo = CleanupModel.translateGemma.repoID else { return [] }
+        return [(title: "Translate: \(CleanupModel.translateGemma.title)", repo: repo)]
     }
 
     /// "Large v3 (626 MB)" for a folder of a model in the list, the folder name otherwise.
@@ -480,10 +672,14 @@ final class DictationController: ObservableObject {
     private func keyPressed(_ role: HotkeyRole) {
         switch (state, recordingMode) {
         case (.idle, _):
-            if role == .edit {
+            switch role {
+            case .edit:
                 beginEdit()
-            } else {
+            case .translate:
+                beginTranslate()
+            case .dictate:
                 isEditing = false
+                isTranslating = false
                 beginRecording()
             }
         case (.recording, .pendingLock):
@@ -540,6 +736,7 @@ final class DictationController: ObservableObject {
         } catch {
             lastError = "Microphone error: \(error.localizedDescription)"
             isEditing = false
+            isTranslating = false
             return
         }
         playedStartSound = playsSounds && startSound != .off
@@ -551,12 +748,13 @@ final class DictationController: ObservableObject {
         pill.show(controller: self)
     }
 
-    /// Streaming transcription, if it is on. Dictation only: a voice edit instruction is short.
+    /// Streaming transcription, if it is on. Dictation only: a voice edit instruction is
+    /// short, and translate mode transcribes in another language.
     private func startStreaming() {
         streaming?.cancel()
         streaming = nil
         liveText.reset()
-        guard streamingEnabled, !isEditing else { return }
+        guard streamingEnabled, !isEditing, !isTranslating else { return }
         let session = StreamingSession(transcriber: transcriber,
                                        hints: dictationHints,
                                        live: liveText,
@@ -577,7 +775,7 @@ final class DictationController: ObservableObject {
         _ = recorder.stop()
         stopStreaming()
         endHandsFree()
-        endEdit()
+        endModes()
         state = .idle
         pill.hide()
     }
@@ -604,6 +802,11 @@ final class DictationController: ObservableObject {
         if isEditing {
             session?.cancel()
             finishEdit(samples)
+            return
+        }
+        if isTranslating {
+            session?.cancel()
+            finishTranslate(samples)
             return
         }
         let useVoiceCommands = voiceCommandsEnabled
@@ -661,7 +864,7 @@ final class DictationController: ObservableObject {
         _ = recorder.stop()
         stopStreaming()
         endHandsFree()
-        endEdit()
+        endModes()
         state = .idle
         pill.hide()
         if !quietly, playsSounds { DictationSound.cancel.play() }
@@ -703,6 +906,12 @@ final class DictationController: ObservableObject {
         isEditing = false
         selectionTask?.cancel()
         selectionTask = nil
+    }
+
+    /// Back to plain dictation, after a voice edit or a translation was cancelled.
+    private func endModes() {
+        endEdit()
+        isTranslating = false
     }
 
     /// Transcribes the instruction, has the AI model rewrite the selection, and pastes the
@@ -756,6 +965,102 @@ final class DictationController: ObservableObject {
                 pill.hide()
             }
         }
+    }
+
+    // MARK: Translate mode
+
+    /// The translate key was pressed: check that the models can do it, then record.
+    private func beginTranslate() {
+        guard translateEnabled else { return }
+        guard Translation.canHear(spoken: translateSpoken, model: model) else {
+            showNotice("Translating needs a Large speech model")
+            return
+        }
+        if translatesWith != nil {
+            switch activeTranslatorStatus {
+            case .ready:
+                break
+            case .failed:
+                showNotice("Translation model did not load")
+                return
+            default:
+                showNotice("Translation model is still loading")
+                return
+            }
+        }
+
+        isEditing = false
+        isTranslating = true
+        beginRecording()
+        if state == .recording, translatesWith == .translateGemma { wakeTranslator() }
+    }
+
+    /// Writes down what was said in its own language, translates it unless it already is
+    /// in the target language, and pastes it. No voice commands or AI cleanup: both are
+    /// made for English dictation. The dictionary still applies.
+    private func finishTranslate(_ samples: [Float]) {
+        let spoken = translateSpoken == Translation.autoDetect ? nil : translateSpoken
+        let target = translateTarget
+        let engine = translator == .translateGemma ? translationModel : cleaner
+        let wake = translatorWake
+
+        isPolishing = false
+        state = .transcribing
+        Task {
+            var notice: String?
+            do {
+                let heard = try await transcriber.transcribe(anyLanguage: samples, language: spoken)
+                var text = Cleaner.basic(heard.text)
+                #if DEBUG
+                print("Verbly translate: Whisper heard [\(heard.language ?? "?")] \(text)")
+                #endif
+                if !text.isEmpty, Translation.needsTranslation(heard: heard.language, target: target) {
+                    isPolishing = true
+                    await wake?.value // a parked TranslateGemma, loading since you pressed the key
+                    let source = heard.language ?? Translation.english.code
+                    for step in Translation.steps(from: source, to: target) {
+                        guard let translated = await engine.translate(text, from: step.from, to: step.to) else {
+                            text = ""
+                            notice = "Could not translate that, try again"
+                            break
+                        }
+                        #if DEBUG
+                        print("Verbly translate: \(step.from) > \(step.to) with \(translator.title): \(translated)")
+                        #endif
+                        text = translated
+                    }
+                }
+                text = dictionary.apply(to: text)
+                if !text.isEmpty {
+                    TextInserter.insert(text)
+                    history.add(text)
+                }
+            } catch {
+                lastError = "Transcription failed: \(error.localizedDescription)"
+            }
+            isPolishing = false
+            isTranslating = false
+            if translator == .translateGemma { scheduleTranslatorPark() }
+            state = .idle
+            if let notice {
+                showNotice(notice)
+            } else {
+                pill.hide()
+            }
+        }
+    }
+
+    /// The symbol the pill and the menu show for the current mode: a pencil for a voice
+    /// edit, a globe for a translation, none for dictation.
+    var modeSymbol: String? {
+        if isEditing { return "pencil" }
+        if isTranslating { return "globe" }
+        return nil
+    }
+
+    /// The key that started the current recording.
+    var activeKey: PushToTalkKey {
+        key(for: isEditing ? .edit : isTranslating ? .translate : .dictate)
     }
 
     /// Shows a short message in the pill for a moment.

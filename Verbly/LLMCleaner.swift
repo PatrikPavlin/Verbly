@@ -1,5 +1,6 @@
 import Foundation
 import HuggingFace
+import enum MLX.Memory
 import MLXHuggingFace
 import MLXLLM
 import MLXLMCommon
@@ -12,6 +13,8 @@ struct CleanupModel: Identifiable, Equatable {
     let title: String
     let detail: String
     let configuration: ModelConfiguration
+    /// A translation model (TranslateGemma), used only by translate mode, never for cleanup.
+    var isTranslator = false
 
     static func == (a: CleanupModel, b: CleanupModel) -> Bool { a.id == b.id }
 
@@ -30,6 +33,16 @@ struct CleanupModel: Identifiable, Equatable {
 
     static let all: [CleanupModel] = [.fast, .better]
     static let `default` = fast
+
+    /// Translate mode's own model, picked in Settings > Translate. Not in `all`: it never
+    /// cleans up dictations.
+    static let translateGemma = CleanupModel(
+        id: "translategemma-4b",
+        title: "TranslateGemma 4B",
+        detail: "About 2.2 GB. Google's translation model, trained on 55 languages.",
+        configuration: LLMRegistry.translategemma_4b_it_4bit,
+        isTranslator: true
+    )
 
     static func with(id: String?) -> CleanupModel? {
         all.first { $0.id == id }
@@ -61,17 +74,27 @@ enum CleanupStatus: Equatable {
 actor LLMCleaner {
     private var container: ModelContainer?
     private var loadedID: String?
+    /// The loaded model is TranslateGemma, which only translates.
+    private var loadedTranslator = false
     /// The newest load request. An older load that finishes later is thrown away, so
     /// switching models quickly never leaves the wrong one loaded.
     private var request = UUID()
 
+    /// MLX keeps memory it no longer needs in a cache for the next generation. By default
+    /// that cache may grow to most of the Mac's memory, and with Whisper, the cleanup model
+    /// and TranslateGemma loaded at once, that made a Mac swap and lag. 256 MB is plenty for
+    /// the short texts Verbly generates. (Set for the whole app: both models share MLX.)
+    static let cacheLimit = 256 * 1024 * 1024
+
     /// Downloads (first time only) and loads the model. Loading another model replaces the old one.
     func load(_ model: CleanupModel, onProgress: @escaping @Sendable (CleanupStatus) -> Void) async throws {
         if loadedID == model.id, container != nil { return }
+        if Memory.cacheLimit > Self.cacheLimit { Memory.cacheLimit = Self.cacheLimit }
         let thisRequest = UUID()
         request = thisRequest
         container = nil
         loadedID = nil
+        loadedTranslator = false
 
         let progress = LoadProgressHandlers(
             download: { onProgress(.downloading($0.fractionCompleted)) },
@@ -99,16 +122,23 @@ actor LLMCleaner {
         guard request == thisRequest else { throw CancellationError() }
         container = loaded
         loadedID = model.id
+        loadedTranslator = model.isTranslator
 
         // The very first generation is slow (Metal compiles its kernels), so do it now
         // instead of during your first dictation.
-        _ = await generate("Um, hello there.", style: "neutral", timeout: 30)
+        if model.isTranslator {
+            _ = await translate("Hello there.", from: "en", to: "es")
+        } else {
+            _ = await generate("Um, hello there.", style: "neutral", timeout: 30)
+        }
     }
 
     func unload() {
         request = UUID() // a load still running is thrown away when it finishes
         container = nil
         loadedID = nil
+        loadedTranslator = false
+        Memory.clearCache() // give the freed model's memory back now
     }
 
     var isLoaded: Bool { container != nil }
@@ -117,7 +147,7 @@ actor LLMCleaner {
     /// or produced something that is not a cleaned copy.
     func clean(_ text: String, style: String, timeout: TimeInterval = 5) async -> String {
         // One or two words have nothing to clean, and are where small models misbehave most.
-        guard container != nil, text.split(whereSeparator: \.isWhitespace).count >= 3 else { return text }
+        guard container != nil, !loadedTranslator, text.split(whereSeparator: \.isWhitespace).count >= 3 else { return text }
         guard let output = await generate(text, style: style, timeout: timeout) else { return text }
         return CleanupGuard.accept(CleanupGuard.tidy(output, for: text), for: text) ?? text
     }
@@ -209,7 +239,13 @@ actor LLMCleaner {
     /// shorter", "more formal", "bullet points". Returns nil if the model is not ready, too
     /// slow, or answered instead of editing (see `EditGuard`). The prompt is in VoiceEdit.swift.
     func edit(_ text: String, instruction: String, timeout: TimeInterval = 30) async -> String? {
-        guard let container else { return nil }
+        guard let output = await rewrite(text, instruction: instruction, timeout: timeout) else { return nil }
+        return EditGuard.accept(output, for: text)
+    }
+
+    /// The model's raw answer to voice edit's prompt, or nil if not ready or too slow.
+    private func rewrite(_ text: String, instruction: String, timeout: TimeInterval) async -> String? {
+        guard let container, !loadedTranslator else { return nil }
 
         var parameters = GenerateParameters()
         parameters.temperature = 0
@@ -224,8 +260,35 @@ actor LLMCleaner {
         }
         messages.append(.user(VoiceEdit.userTurn(text: text, instruction: instruction)))
 
-        guard let output = await Self.respond(session, to: messages, timeout: timeout) else { return nil }
-        return EditGuard.accept(output, for: text)
+        return await Self.respond(session, to: messages, timeout: timeout)
+    }
+
+    // MARK: Translate mode
+
+    /// Translates `text` from `source` into `target` (ISO 639-1 codes, "sl" and "es").
+    /// TranslateGemma gets the two codes the way it was trained; the cleanup models get a
+    /// "translate from Slovene to Spanish" instruction through voice edit's prompt.
+    /// Returns nil if the model is not ready, too slow, or gave nothing back.
+    func translate(_ text: String, from source: String, to target: String,
+                   timeout: TimeInterval = 30) async -> String? {
+        guard let container else { return nil }
+        guard loadedTranslator else {
+            let instruction = Translation.instruction(from: source, to: target)
+            guard let output = await rewrite(text, instruction: instruction, timeout: timeout) else { return nil }
+            return Translation.accept(output, for: text)
+        }
+
+        var parameters = GenerateParameters()
+        parameters.temperature = 0
+        // A translation can be longer than the original, and some scripts take more tokens.
+        parameters.maxTokens = min(4_096, text.count + 128)
+
+        // TranslateGemma's chat template reads the two codes from the user turn and takes no
+        // system prompt (see TranslateGemma3MessageGenerator in mlx-swift-lm).
+        let session = ChatSession(container, generateParameters: parameters,
+                                  additionalContext: ["source_lang_code": source, "target_lang_code": target])
+        guard let output = await Self.respond(session, to: [.user(text)], timeout: timeout) else { return nil }
+        return Translation.accept(output, for: text)
     }
 
     // MARK: Offline loading
