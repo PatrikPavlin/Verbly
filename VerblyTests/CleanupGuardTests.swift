@@ -1,0 +1,42 @@
+import XCTest
+@testable import Verbly
+
+final class CleanupGuardTests: XCTestCase {
+    func testPromptExamplesPass() {
+        for example in LLMCleaner.examples {
+            XCTAssertEqual(CleanupGuard.accept(example.cleaned, for: example.transcript), example.cleaned,
+                           example.transcript)
+        }
+    }
+
+    func testFillersAndCorrectionsMayGo() {
+        let input = "um so basically I was like thinking that uh we could you know actually meet on Monday, no wait, on Wednesday instead"
+        let output = "I was thinking we could meet on Wednesday instead."
+        XCTAssertEqual(CleanupGuard.accept(output, for: input), output)
+    }
+
+    func testNumbersMayBecomeDigits() {
+        let input = "the order was twenty three boxes at one hundred fifty dollars each, so about three thousand four hundred fifty dollars in total"
+        let output = "The order was 23 boxes at $150 each, so about $3,450 in total."
+        XCTAssertEqual(CleanupGuard.accept(output, for: input), output)
+    }
+
+    func testDroppedSentencesAreRejected() {
+        // A real case: the model kept only the middle of a short letter.
+        let input = """
+            Hi Marko,
+            I read the report you sent this morning and I think the numbers are right. \
+            The meeting is on Thursday at 11, in the small room. Please bring two copies of \
+            the plan, one for me and one for Ana. I would like to hear your thoughts before we decide what to buy.
+            Thanks, Patrik
+            """
+        let output = "Please bring two copies of the plan, one for me and one for Anna. I would like to hear your thoughts before we decide what to buy."
+        XCTAssertNil(CleanupGuard.accept(output, for: input))
+    }
+
+    func testFullCleanupOfTheSameLetterPasses() {
+        let input = "Hi Marko,\nso um I read the report you sent this morning and I think the numbers are right.\nThanks, Patrik"
+        let output = "Hi Marko,\nI read the report you sent this morning, and I think the numbers are right.\nThanks, Patrik"
+        XCTAssertEqual(CleanupGuard.accept(output, for: input), output)
+    }
+}
