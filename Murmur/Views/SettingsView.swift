@@ -313,7 +313,7 @@ struct DictionarySettingsView: View {
 
                 ForEach($dictionary.entries) { $entry in
                     HStack(spacing: 8) {
-                        TextField("Whisper writes", text: $entry.heard, prompt: Text("swift ui"))
+                        TextField("Whisper writes", text: $entry.heard, prompt: Text("(optional)"))
                         Image(systemName: "arrow.right")
                             .foregroundStyle(.secondary)
                         TextField("Murmur types", text: $entry.replacement, prompt: Text("SwiftUI"))
