@@ -85,7 +85,7 @@ struct StatsSettingsView: View {
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.secondaryText)
         }
-        .padding(16)
+        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .insetCard()
         .accessibilityElement(children: .combine)
