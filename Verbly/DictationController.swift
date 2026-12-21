@@ -291,6 +291,86 @@ final class DictationController: ObservableObject {
         if cleanupStatus != status { cleanupStatus = status }
     }
 
+    // MARK: Unused models
+
+    /// Downloaded models that are not picked in Settings, for Settings > Storage. nil = not checked yet.
+    @Published private(set) var unusedModels: [StoredModel]?
+    /// What the last delete did, shown under the button.
+    @Published private(set) var storageMessage: String?
+    @Published private(set) var isDeletingModels = false
+
+    /// Deleting while a model loads could remove the one that is still in use if the new
+    /// one fails, so wait until loading is done.
+    var canDeleteModels: Bool {
+        guard !isDeletingModels, !isStarting else { return false }
+        switch state {
+        case .loadingModel, .transcribing: return false
+        default: break
+        }
+        switch cleanupStatus {
+        case .downloading, .loading: return false
+        default: return true
+        }
+    }
+
+    /// Where to look and what to keep: the speech and cleanup models picked right now.
+    private var storageLayout: ModelStorage.Layout {
+        ModelStorage.Layout(
+            speechBases: ModelStorage.defaultSpeechBases,
+            keepSpeechID: model.id,
+            keepSpeechFolder: Transcriber.savedFolder(for: model.id),
+            hubCache: ModelStorage.defaultHubCache,
+            cleanupModels: CleanupModel.all.compactMap { model in
+                model.repoID.map { (title: "AI cleanup: \(model.title)", repo: $0) }
+            },
+            keepCleanupRepo: cleanupModel.repoID ?? ""
+        )
+    }
+
+    /// "Large v3 (626 MB)" for a folder of a model in the list, the folder name otherwise.
+    nonisolated private static func speechTitle(forFolder name: String) -> String {
+        let known = WhisperModel.all.first { ModelStorage.isFolder(name, for: $0.id) }
+        return known.map { "Speech: \($0.title)" } ?? "Speech: \(name)"
+    }
+
+    /// Looks for unused models in the background. Settings calls it when it opens and
+    /// whenever a model finished loading.
+    func refreshUnusedModels() {
+        let layout = storageLayout
+        Task {
+            let found = await Task.detached(priority: .utility) {
+                ModelStorage.unusedModels(in: layout, titleForSpeechFolder: Self.speechTitle(forFolder:))
+            }.value
+            // The picks can change while the scan runs; then the next refresh is the right one.
+            guard layout.keepSpeechID == model.id, layout.keepCleanupRepo == (cleanupModel.repoID ?? "") else { return }
+            unusedModels = found
+        }
+    }
+
+    /// Deletes every model that is not picked in Settings. The list is made again right
+    /// before deleting, so a model picked a moment ago is never removed.
+    func deleteUnusedModels() {
+        guard canDeleteModels else { return }
+        isDeletingModels = true
+        storageMessage = nil
+        let layout = storageLayout
+        Task {
+            let result = await Task.detached(priority: .userInitiated) {
+                let models = ModelStorage.unusedModels(in: layout, titleForSpeechFolder: Self.speechTitle(forFolder:))
+                return ModelStorage.delete(models)
+            }.value
+            Transcriber.forgetMissingFolders()
+            if result.failures.isEmpty {
+                storageMessage = "Freed \(ModelStorage.format(result.freed))."
+            } else {
+                storageMessage = "Freed \(ModelStorage.format(result.freed)). Could not delete: "
+                    + result.failures.joined(separator: "; ")
+            }
+            isDeletingModels = false
+            refreshUnusedModels()
+        }
+    }
+
     // MARK: Model loading
 
     private func loadModel(_ model: WhisperModel) async throws {

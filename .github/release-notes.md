@@ -18,6 +18,8 @@ Or, in Terminal, instead of steps 2 and 3:
 xattr -dr com.apple.quarantine /Applications/Verbly.app
 ```
 
+Or with Homebrew: `brew install --cask patrikpavlin/tap/verbly`, then step 3 once.
+
 Then follow **First launch** in the [README](https://github.com/PatrikPavlin/Verbly#first-launch): allow the microphone, Accessibility and Input Monitoring.
 
 ## Updating from Murmur

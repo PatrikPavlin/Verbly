@@ -142,6 +142,8 @@ struct SettingsView: View {
                 }
             }
 
+            storageSection
+
             Section("General") {
                 Toggle("Launch Verbly at login", isOn: loginBinding)
 
@@ -161,7 +163,77 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .onAppear(perform: refreshLoginItem)
+        .onAppear {
+            refreshLoginItem()
+            controller.refreshUnusedModels()
+        }
+        // A model that finished loading can make the one before it unused.
+        .onChange(of: controller.state) {
+            if controller.state == .idle { controller.refreshUnusedModels() }
+        }
+        .onChange(of: controller.cleanupStatus) {
+            if controller.cleanupStatus == .ready { controller.refreshUnusedModels() }
+        }
+    }
+
+    // MARK: Storage
+
+    @State private var confirmDelete = false
+
+    /// Models downloaded before and not picked any more, with a button to delete them.
+    private var storageSection: some View {
+        Section("Storage") {
+            if let unused = controller.unusedModels {
+                if unused.isEmpty {
+                    Text("No unused models. Verbly keeps only the speech and AI cleanup models picked above.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(unused) { model in
+                        LabeledContent(model.title, value: model.size)
+                    }
+                    Button("Delete Unused Models (\(ModelStorage.format(unusedBytes)))", role: .destructive) {
+                        confirmDelete = true
+                    }
+                    .disabled(!controller.canDeleteModels)
+                    .confirmationDialog("Delete \(unused.count == 1 ? "1 unused model" : "\(unused.count) unused models")?",
+                                        isPresented: $confirmDelete) {
+                        Button("Delete (\(ModelStorage.format(unusedBytes)))", role: .destructive) {
+                            controller.deleteUnusedModels()
+                        }
+                    } message: {
+                        Text("The models picked above stay. If you pick a deleted model again later, Verbly downloads it again.")
+                    }
+                    Text(controller.canDeleteModels
+                         ? "Models you tried and no longer use. The ones picked above are kept."
+                         : "Wait until the model has finished loading.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Looking for unused models…")
+                }
+                .font(.caption)
+            }
+
+            if controller.isDeletingModels {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Deleting…")
+                }
+                .font(.caption)
+            } else if let message = controller.storageMessage {
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var unusedBytes: Int64 {
+        controller.unusedModels?.reduce(0) { $0 + $1.bytes } ?? 0
     }
 
     // MARK: Microphone
