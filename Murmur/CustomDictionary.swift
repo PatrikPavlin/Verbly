@@ -55,6 +55,15 @@ extension DictionaryEntry {
     }
 }
 
+extension DictionaryEntry {
+    static func hintWords(from entries: [DictionaryEntry]) -> [String] {
+        var seen = Set<String>()
+        return entries
+            .map { $0.replacement.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+    }
+}
+
 /// Words Whisper keeps getting wrong (names, brands, code terms) and what to type instead,
 /// for example "swift ui" → "SwiftUI". Edited in Settings > Dictionary, saved in UserDefaults.
 @MainActor
@@ -76,6 +85,12 @@ final class CustomDictionary: ObservableObject {
 
     func apply(to text: String) -> String {
         DictionaryEntry.apply(entries, to: text)
+    }
+
+    /// The spellings to teach Whisper: every "Murmur types" word, each once, in list order.
+    /// An entry with only the right side filled in is a hint and nothing else.
+    var hintWords: [String] {
+        DictionaryEntry.hintWords(from: entries)
     }
 
     func addEntry() {

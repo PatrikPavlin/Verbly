@@ -1,9 +1,15 @@
 import ServiceManagement
 import SwiftUI
 
-/// Settings, in two tabs: General (key, AI cleanup, model, launch at login) and Dictionary.
+/// Settings, in two tabs: General (mic, key, AI cleanup, model, launch at login) and Dictionary.
 struct SettingsView: View {
     @ObservedObject var controller: DictationController
+    @ObservedObject private var microphones: Microphones
+
+    init(controller: DictationController) {
+        self.controller = controller
+        _microphones = ObservedObject(wrappedValue: controller.microphones)
+    }
 
     /// Read from macOS (SMAppService), which is the real source of truth.
     @State private var launchAtLogin = false
@@ -29,6 +35,8 @@ struct SettingsView: View {
     private var general: some View {
         Form {
             Section("Dictation") {
+                microphonePicker
+
                 Picker("Push-to-talk key", selection: keyBinding) {
                     ForEach(PushToTalkKey.all, id: \.id) { key in
                         Text(key.name).tag(key.id)
@@ -123,6 +131,47 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .onAppear(perform: refreshLoginItem)
+    }
+
+    // MARK: Microphone
+
+    /// "" stands for the macOS default input, so the picker needs no optional tag.
+    private var microphonePicker: some View {
+        let chosen = controller.microphoneUID
+        let chosenIsConnected = chosen == nil || microphones.all.contains { $0.uid == chosen }
+        return Group {
+            Picker("Microphone", selection: microphoneBinding) {
+                Text(defaultMicrophoneTitle).tag("")
+                if !microphones.all.isEmpty { Divider() }
+                ForEach(microphones.all) { mic in
+                    Text(mic.name).tag(mic.uid)
+                }
+                if let chosen, !chosenIsConnected {
+                    Text("Chosen mic (not connected)").tag(chosen)
+                }
+            }
+            .disabled(controller.state == .recording)
+
+            if !chosenIsConnected {
+                Text("That mic is not connected, so Murmur uses the macOS default input until it is back.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var defaultMicrophoneTitle: String {
+        if let name = microphones.defaultName {
+            return "System default (\(name))"
+        }
+        return "System default"
+    }
+
+    private var microphoneBinding: Binding<String> {
+        Binding(
+            get: { controller.microphoneUID ?? "" },
+            set: { controller.setMicrophone(uid: $0.isEmpty ? nil : $0) }
+        )
     }
 
     @ViewBuilder
@@ -245,9 +294,17 @@ struct SettingsView: View {
 /// Settings > Dictionary: words Whisper keeps getting wrong and what to type instead.
 struct DictionarySettingsView: View {
     @ObservedObject var dictionary: CustomDictionary
+    @AppStorage(SettingsKey.dictionaryHints) private var dictionaryHints = true
 
     var body: some View {
         Form {
+            Section {
+                Toggle("Teach Whisper these words", isOn: $dictionaryHints)
+                Text("Whisper hears the \"Murmur types\" words as a hint before each dictation, so it spells them right more often. To only teach a word, leave \"Whisper writes\" empty.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section {
                 if dictionary.entries.isEmpty {
                     Text("No words yet. Click Add Word, then type what Whisper writes and what you want instead, for example \"cooper netties\" → \"Kubernetes\".")
@@ -275,7 +332,7 @@ struct DictionarySettingsView: View {
             } header: {
                 Text("Custom dictionary")
             } footer: {
-                Text("For names, brands and code terms. Matches whole words in any letter case. Leave the right side empty to delete a word.")
+                Text("For names, brands and code terms. Matches whole words in any letter case. Leave the right side empty to delete a word, or the left side empty to only teach Whisper the spelling.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

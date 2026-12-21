@@ -11,6 +11,8 @@ enum SettingsKey {
     static let cleanupModel = "cleanupModel"
     static let appStyles = "appStyles"         // on by default
     static let handsFree = "handsFree"         // on by default
+    static let microphone = "microphone"       // Core Audio UID; missing = macOS default input
+    static let dictionaryHints = "dictionaryHints" // on by default
 }
 
 /// The state machine that wires everything together:
@@ -48,6 +50,11 @@ final class DictationController: ObservableObject {
     /// The AI cleanup model, chosen in Settings, and where it is.
     @Published private(set) var cleanupModel: CleanupModel
     @Published private(set) var cleanupStatus: CleanupStatus = .off
+
+    /// The mic chosen in Settings, by its Core Audio UID. nil = the macOS default input.
+    @Published private(set) var microphoneUID: String?
+    /// The Mac's microphones, kept current as devices come and go. For the Settings picker.
+    let microphones = Microphones()
 
     /// Words Whisper gets wrong and what to type instead. Edited in Settings > Dictionary.
     let dictionary = CustomDictionary()
@@ -97,10 +104,13 @@ final class DictationController: ObservableObject {
             SettingsKey.aiCleanup: true,
             SettingsKey.appStyles: true,
             SettingsKey.handsFree: true,
+            SettingsKey.dictionaryHints: true,
         ])
         pushToTalkKey = PushToTalkKey.with(id: defaults.string(forKey: SettingsKey.pushToTalkKey)) ?? .rightOption
         model = WhisperModel.with(id: defaults.string(forKey: SettingsKey.model)) ?? .default
         cleanupModel = CleanupModel.with(id: defaults.string(forKey: SettingsKey.cleanupModel)) ?? .default
+        microphoneUID = defaults.string(forKey: SettingsKey.microphone)
+        recorder.microphoneUID = microphoneUID
     }
 
     var aiCleanupEnabled: Bool { UserDefaults.standard.bool(forKey: SettingsKey.aiCleanup) }
@@ -109,6 +119,7 @@ final class DictationController: ObservableObject {
 
     private var playsSounds: Bool { UserDefaults.standard.bool(forKey: SettingsKey.playSounds) }
     private var voiceCommandsEnabled: Bool { UserDefaults.standard.bool(forKey: SettingsKey.voiceCommands) }
+    private var dictionaryHintsEnabled: Bool { UserDefaults.standard.bool(forKey: SettingsKey.dictionaryHints) }
 
     var menuIcon: String {
         switch state {
@@ -179,6 +190,15 @@ final class DictationController: ObservableObject {
         pushToTalkKey = key
         hotkey.key = key
         UserDefaults.standard.set(key.id, forKey: SettingsKey.pushToTalkKey)
+    }
+
+    /// Takes effect on the next recording. nil = follow the macOS default input.
+    /// If the chosen mic is unplugged, Murmur records from the default input until it is back.
+    func setMicrophone(uid: String?) {
+        guard uid != microphoneUID else { return }
+        microphoneUID = uid
+        recorder.microphoneUID = uid
+        UserDefaults.standard.set(uid, forKey: SettingsKey.microphone)
     }
 
     /// The model can change only while nothing else is happening.
@@ -387,6 +407,7 @@ final class DictationController: ObservableObject {
             samples = Array(samples.dropFirst(Self.startSoundSamples))
         }
         let useVoiceCommands = voiceCommandsEnabled
+        let hints = dictionaryHintsEnabled ? dictionary.hintWords : []
         let useAI = aiCleanupEnabled && cleanupStatus == .ready
         let style = appStylesEnabled ? AppStyles.style(for: targetBundleID) : AppStyles.neutral
 
@@ -394,7 +415,7 @@ final class DictationController: ObservableObject {
         state = .transcribing
         Task {
             do {
-                let raw = try await transcriber.transcribe(samples)
+                let raw = try await transcriber.transcribe(samples, hints: hints)
                 // Order matters: the cleaner squashes line breaks, so voice commands come after
                 // it. The AI sees the line breaks and keeps them. The dictionary comes last so
                 // its spelling wins ("iPhone", not "IPhone").
