@@ -20,6 +20,13 @@ struct VerblyApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
-        Task { @MainActor in DictationController.shared.start() }
+        // Unit tests run inside the app: no permission prompts, model downloads or updates then.
+        guard !Self.isRunningTests else { return }
+        Task { @MainActor in
+            DictationController.shared.start()
+            _ = AppUpdater.shared // starts Sparkle, which then checks for updates on its own schedule
+        }
     }
+
+    static let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
 }

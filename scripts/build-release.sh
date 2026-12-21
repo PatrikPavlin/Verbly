@@ -5,8 +5,10 @@
 #
 # Output in build/release/:
 #   Verbly-<version>.dmg   for people (open it, drag Verbly to Applications)
-#   Verbly-<version>.zip   the same app, for Homebrew or auto-updates later
+#   Verbly-<version>.zip   the same app, for Homebrew and auto updates
 #   SHA256SUMS.txt         checksums of both
+#   appcast.xml            for auto updates (Sparkle), when the app has an update key:
+#                          the zip's EdDSA signature, made by scripts/make-appcast.sh
 #
 # The app is signed with the free, self-signed certificate "Verbly Release Signing"
 # (make it once with scripts/make-signing-certificate.sh), or "Murmur Release Signing",
@@ -120,18 +122,30 @@ else
     echo "         update to this build. Run scripts/make-signing-certificate.sh once to fix that." >&2
 fi
 
-# Sign from the inside out: embedded frameworks first (Swift packages are usually linked
-# statically, so there are often none), then the app with its entitlements.
+# Sign from the inside out: the helpers inside Sparkle.framework (the auto updater), then
+# the embedded frameworks, then the app with its entitlements. Every piece gets the same
+# signature: Sparkle's installer only runs when it is signed like the app.
 # No hardened runtime: it is only needed for notarization (the paid path), and without a
 # Team ID its library validation can stop embedded frameworks from loading.
+sign() { codesign --force --sign "$SIGN" --timestamp=none "$@"; }
+SPARKLE="$APP/Contents/Frameworks/Sparkle.framework"
+if [ -d "$SPARKLE" ]; then
+    SPARKLE_B="$SPARKLE/Versions/B"
+    # Downloader.xpc has entitlements of its own (network access), so they are kept.
+    for helper in XPCServices/Installer.xpc XPCServices/Downloader.xpc Autoupdate Updater.app; do
+        if [ -e "$SPARKLE_B/$helper" ]; then
+            sign --preserve-metadata=entitlements "$SPARKLE_B/$helper"
+        fi
+    done
+fi
 if [ -d "$APP/Contents/Frameworks" ]; then
     find "$APP/Contents/Frameworks" -mindepth 1 -maxdepth 1 \( -name "*.framework" -o -name "*.dylib" \) -print0 |
         while IFS= read -r -d '' item; do
-            codesign --force --sign "$SIGN" --timestamp=none "$item"
+            sign "$item"
         done
 fi
-codesign --force --sign "$SIGN" --timestamp=none --entitlements Verbly/Verbly.entitlements "$APP"
-codesign --verify --strict --verbose=2 "$APP"
+sign --entitlements Verbly/Verbly.entitlements "$APP"
+codesign --verify --deep --strict --verbose=2 "$APP"
 # What macOS checks to recognise Verbly after an update. With the certificate it names the
 # bundle ID and the certificate, so it is the same for every release; ad-hoc it is a hash
 # of this one build.
@@ -165,6 +179,16 @@ rm -rf "$STAGE"
 
 echo "==> Checksums"
 (cd "$OUT" && shasum -a 256 "$NAME.dmg" "$NAME.zip" | tee SHA256SUMS.txt)
+
+# Auto updates: sign the zip and write appcast.xml. Only for an app with an update key
+# (scripts/make-update-key.sh); without one, the app cannot update itself anyway.
+UPDATE_KEY="$(/usr/libexec/PlistBuddy -c "Print :SUPublicEDKey" "$APP/Contents/Info.plist" 2>/dev/null || true)"
+if [ -n "$UPDATE_KEY" ]; then
+    scripts/make-appcast.sh "$APP" "$OUT/$NAME.zip"
+else
+    echo "warning: no update key (SUPublicEDKey) in Verbly/Info.plist, so this release cannot" >&2
+    echo "         auto update itself and gets no appcast.xml. Run scripts/make-update-key.sh once." >&2
+fi
 
 echo
 echo "Done: $OUT"

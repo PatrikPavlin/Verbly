@@ -1,13 +1,55 @@
 import AppKit
 
-/// Short, quiet macOS system sounds for start, stop, cancel and hands-free lock. Turned on and off in Settings.
+/// The sound played when dictation starts, chosen in Settings. Soft by default.
+/// The custom ones are in Verbly/StartSounds (made by design/sounds/make-start-sounds.py).
+enum StartSound: String, CaseIterable, Identifiable {
+    case soft, rise, bubble, click
+    /// The macOS "Tink" sound Verbly used before.
+    case tink
+    /// No start sound; the stop sound still plays.
+    case off
+
+    static let `default` = StartSound.soft
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .soft:   return "Soft"
+        case .rise:   return "Rise"
+        case .bubble: return "Bubble"
+        case .click:  return "Click"
+        case .tink:   return "Tink (old)"
+        case .off:    return "None"
+        }
+    }
+
+    /// The file in the app (without .wav), or the macOS sound's name. nil = no sound.
+    /// NSSound(named:) looks in the app first, then in the system sounds.
+    var soundName: NSSound.Name? {
+        switch self {
+        case .soft:   return "VerblyStartSoft"
+        case .rise:   return "VerblyStartRise"
+        case .bubble: return "VerblyStartBubble"
+        case .click:  return "VerblyStartClick"
+        case .tink:   return "Tink"
+        case .off:    return nil
+        }
+    }
+
+    static func with(id: String?) -> StartSound? {
+        id.flatMap(StartSound.init(rawValue:))
+    }
+}
+
+/// Short, quiet sounds for start, stop, cancel and hands-free lock. Turned on and off in Settings.
 @MainActor
 enum DictationSound {
-    case start, stop, cancel, lock
+    case start(StartSound), stop, cancel, lock
 
-    private var name: NSSound.Name {
+    private var name: NSSound.Name? {
         switch self {
-        case .start:  return "Tink"
+        case .start(let sound): return sound.soundName
         case .stop:   return "Pop"
         case .cancel: return "Funk"
         case .lock:   return "Morse"
@@ -17,6 +59,7 @@ enum DictationSound {
     private static var cache: [NSSound.Name: NSSound] = [:]
 
     func play() {
+        guard let name else { return }
         let sound: NSSound
         if let cached = Self.cache[name] {
             sound = cached

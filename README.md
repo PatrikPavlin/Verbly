@@ -39,8 +39,11 @@ brew install --cask patrikpavlin/tap/verbly
 Then open Verbly and click **Open Anyway** once, as in steps 2 and 3. `brew upgrade` keeps that approval.
 `brew uninstall --zap --cask verbly` removes Verbly with its settings and models.
 
-**Updating:** replace the app in Applications. If the hotkey or pasting stops working after an update,
-remove Verbly from Accessibility and Input Monitoring (minus button) and add it again.
+**Updating:** Verbly updates itself. It checks GitHub once a day and asks before it installs a new version;
+the menu bar icon > **Check for Updates...** checks right away. Updates are signed, and Verbly installs only
+updates signed with its own key. Turn the daily check off in Settings > Updates. Homebrew users can also run
+`brew upgrade`. If the hotkey or pasting stops working after an update, remove Verbly from Accessibility and
+Input Monitoring (minus button) and add it again.
 
 **Updating from Murmur** (the app's name before): quit Murmur, delete it from Applications and install Verbly.
 Verbly brings over your settings, dictionary and downloaded models on its first launch. macOS ties permissions
@@ -78,6 +81,7 @@ To find your team ID, open Xcode > Settings > Accounts, select your Apple ID and
 Set the team in `Local.xcconfig`, not in Xcode's Signing tab: `xcodegen` overwrites the project file.
 
 The first build takes a few minutes while Xcode compiles WhisperKit and MLX.
+**Cmd+U** runs the unit tests (`VerblyTests/`). GitHub runs them too, with a full build, on every pull request.
 Xcode asks you to **Trust & Enable** the `MLXHuggingFace` macros once. Click it, then build again.
 
 ## First launch
@@ -128,13 +132,15 @@ Open the menu bar icon > **Settings...**
 | Microphone | System default (default, follows System Settings > Sound > Input) or a specific mic. If the chosen mic is unplugged, Verbly uses the default input until it is back. |
 | Push-to-talk key | Right Option (default), Right Command, Right Control or Fn. Takes effect right away. |
 | Speech model | Base (default, fast), Small, Large v3 (most accurate, recommended) or Large v3 Turbo (fastest large model, 16 GB+ memory). A new model is downloaded the first time you pick it; the old one keeps working until it is ready. |
-| Play sounds | A soft click when recording starts and stops, another sound when you cancel. On by default. |
+| Play sounds | A sound when recording starts and stops, another one when you cancel. On by default. |
+| Start sound | The sound when you press the key: Soft (default), Rise, Bubble, Click, Tink (the old one) or None. You hear each one as you pick it. The stop sound stays the same. |
 | Double-tap for hands-free | Double-tap the key to keep listening without holding it. On by default. |
 | Voice commands | Line breaks, punctuation, "scratch that" and "press enter" (see Everyday use, or "All voice commands" in Settings). On by default. Turn it off if you need to type those words. |
 | Clean up with AI | Removes filler words and false starts and fixes punctuation with a small model on your Mac. On by default. Off frees its memory. |
 | AI model | Fast (Gemma 3 1B, about 0.7 GB, default) or Better (Llama 3.2 3B, about 1.8 GB, 16 GB of memory recommended). |
 | Match the app's style | Casual tone in Messages, Slack and WhatsApp, polite in Mail, exact code names in Xcode and terminals. The list is in `AppStyles.swift`. |
 | Storage | Lists the speech and AI models you downloaded but no longer use, with their size. **Delete Unused Models** removes them; the models picked above always stay. A deleted model downloads again if you pick it later. |
+| Updates | Check for updates automatically (daily, on by default), and optionally download and install them without asking. **Check Now** checks right away. Off in builds from Xcode. |
 | Launch at login | Starts Verbly when you log in. If macOS asks, approve it in System Settings > General > Login Items. |
 | Dictionary (second tab) | Words Whisper keeps getting wrong and what to type instead, for example `swift ui` → `SwiftUI` or `cooper netties` → `Kubernetes`. Matches whole words in any letter case. Leave the right side empty to delete a word, or the left side empty to only teach Whisper the spelling. |
 | Teach Whisper these words (Dictionary tab) | Gives Whisper the "Verbly types" words as a prompt before each dictation, so it spells them right more often. On by default. If Whisper copies the word list instead of hearing you, Verbly transcribes again without it. |
@@ -218,7 +224,8 @@ Hold key ──► Record mic ──► Release key ──► Whisper (on-device
 | `AppStyles.swift` | The tone for each app (casual, email, code, notes) |
 | `CustomDictionary.swift` | Your word replacements, applied last, and the words given to Whisper as hints |
 | `DictationHistory.swift` | The last 20 dictations for the menu |
-| `Sounds.swift` | Start, stop and cancel sounds |
+| `Sounds.swift`, `StartSounds/` | Start, stop and cancel sounds. The start sounds are made by `design/sounds/make-start-sounds.py` |
+| `AppUpdater.swift` | Auto updates with [Sparkle](https://sparkle-project.org), from appcast.xml on the latest GitHub release |
 | `TextInserter.swift` | Clipboard + Cmd+V, then restores your clipboard |
 | `PillWindow.swift`, `SettingsWindow.swift`, `Views/` | Menu, settings, floating pill and waveform |
 
@@ -233,6 +240,6 @@ such as `v0.1.0` makes GitHub build it and create a draft release.
 
 ## License
 
-[MIT](LICENSE). WhisperKit, the Whisper models and MLX are MIT licensed too. The AI cleanup models have their own
+[MIT](LICENSE). WhisperKit, the Whisper models and MLX are MIT licensed too, and Sparkle has its own MIT-style license. The AI cleanup models have their own
 licenses ([Gemma terms](https://ai.google.dev/gemma/terms), [Llama 3.2 license](https://www.llama.com/llama3_2/license/)); Verbly downloads them
 from Hugging Face on first use and does not ship them.

@@ -5,6 +5,7 @@ import SwiftUI
 struct SettingsView: View {
     @ObservedObject var controller: DictationController
     @ObservedObject private var microphones: Microphones
+    @ObservedObject private var updater = AppUpdater.shared
 
     init(controller: DictationController) {
         self.controller = controller
@@ -17,6 +18,7 @@ struct SettingsView: View {
     @State private var loginItemError: String?
 
     @AppStorage(SettingsKey.playSounds) private var playSounds = true
+    @AppStorage(SettingsKey.startSound) private var startSound = StartSound.default.id
     @AppStorage(SettingsKey.voiceCommands) private var voiceCommands = true
     @AppStorage(SettingsKey.appStyles) private var appStyles = true
     @AppStorage(SettingsKey.handsFree) private var handsFree = true
@@ -77,6 +79,20 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
 
                 Toggle("Play sounds", isOn: $playSounds)
+                if playSounds {
+                    Picker("Start sound", selection: $startSound) {
+                        ForEach(StartSound.allCases) { sound in
+                            Text(sound.title).tag(sound.id)
+                        }
+                    }
+                    // Play the new choice, so you hear it while picking.
+                    .onChange(of: startSound) {
+                        DictationSound.start(StartSound.with(id: startSound) ?? .default).play()
+                    }
+                    Text("Plays when you press the key. The stop sound stays the same.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
 
                 Toggle("Voice commands", isOn: $voiceCommands)
                 Text("Say \"new line\", \"comma\", \"scratch that\" or \"press enter\". Turn off if you need to type those words.")
@@ -144,6 +160,8 @@ struct SettingsView: View {
 
             storageSection
 
+            updatesSection
+
             Section("General") {
                 Toggle("Launch Verbly at login", isOn: loginBinding)
 
@@ -173,6 +191,36 @@ struct SettingsView: View {
         }
         .onChange(of: controller.cleanupStatus) {
             if controller.cleanupStatus == .ready { controller.refreshUnusedModels() }
+        }
+    }
+
+    // MARK: Updates
+
+    private var updatesSection: some View {
+        Section("Updates") {
+            LabeledContent("Version", value: updater.currentVersion)
+            if let reason = updater.unavailableReason {
+                Text(reason)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                Toggle("Check for updates automatically", isOn: $updater.automaticallyChecks)
+                Toggle("Download and install updates automatically", isOn: $updater.automaticallyDownloads)
+                    .disabled(!updater.automaticallyChecks)
+                HStack {
+                    if let lastCheck = updater.lastCheck {
+                        Text("Last checked \(lastCheck.formatted(.relative(presentation: .named)))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Check Now") { updater.checkForUpdates() }
+                        .disabled(!updater.canCheckForUpdates)
+                }
+                Text("Updates come from Verbly's GitHub releases and are checked against Verbly's signature before they install. Your settings, dictionary and models stay.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 

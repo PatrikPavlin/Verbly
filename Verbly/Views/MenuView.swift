@@ -4,6 +4,7 @@ import SwiftUI
 /// The menu that opens from the menu bar icon.
 struct MenuView: View {
     @ObservedObject var controller: DictationController
+    @ObservedObject private var updater = AppUpdater.shared
 
     var body: some View {
         switch controller.state {
@@ -56,6 +57,12 @@ struct MenuView: View {
         }
 
         Divider()
+        if updater.unavailableReason == nil {
+            Button(updater.updateWaiting ? "Update Available..." : "Check for Updates...") {
+                updater.checkForUpdates()
+            }
+            .disabled(!updater.canCheckForUpdates)
+        }
         Button("Settings...") { controller.openSettings() }
             .keyboardShortcut(",")
         Button("Quit Verbly") { NSApplication.shared.terminate(nil) }

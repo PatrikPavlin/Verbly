@@ -21,12 +21,17 @@ packages:
   swift-transformers:      # the model's tokenizer
     url: https://github.com/huggingface/swift-transformers
     from: 1.4.0
+  Sparkle:                 # auto updates from GitHub releases (see RELEASING.md > Auto updates)
+    url: https://github.com/sparkle-project/Sparkle
+    from: 2.11.0
 
 targets:
   Verbly:
     type: application
     platform: macOS
-    scheme: {}             # shared "Verbly" scheme, so `xcodebuild -scheme Verbly` works too
+    scheme:                # shared "Verbly" scheme, so `xcodebuild -scheme Verbly` works too
+      testTargets:
+        - VerblyTests      # Cmd+U in Xcode, and the PR check on GitHub
     sources:
       - path: Verbly
     dependencies:
@@ -42,6 +47,7 @@ targets:
         product: HuggingFace
       - package: swift-transformers
         product: Tokenizers
+      - package: Sparkle
     # Signing team lives in Configs/Local.xcconfig (not committed).
     configFiles:
       Debug: Configs/Base.xcconfig
@@ -59,4 +65,23 @@ targets:
         ENABLE_HARDENED_RUNTIME: YES
         ENABLE_APP_SANDBOX: NO
         SWIFT_VERSION: "5.0"                       # Swift 5 language mode (see tutorial section 2)
+        SWIFT_STRICT_CONCURRENCY: minimal
+
+  # Unit tests for the text processing (cleaner, voice commands, dictionary, ...).
+  # They run inside the app (TEST_HOST), which skips its startup while tests run.
+  VerblyTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: VerblyTests
+    dependencies:
+      - target: Verbly
+    configFiles:
+      Debug: Configs/Base.xcconfig
+      Release: Configs/Base.xcconfig
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.patrikpavlin.verbly.tests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
         SWIFT_STRICT_CONCURRENCY: minimal
