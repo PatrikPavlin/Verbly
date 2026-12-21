@@ -8,9 +8,16 @@
 #   Murmur-<version>.zip   the same app, for Homebrew or auto-updates later
 #   SHA256SUMS.txt         checksums of both
 #
-# The app is ad-hoc signed ("Sign to Run Locally"). That is free and needs no Apple
-# Developer account, but it is not notarized, so macOS asks each user to approve it once:
-# System Settings > Privacy & Security > Open Anyway. See RELEASING.md.
+# The app is signed with the free, self-signed certificate "Murmur Release Signing"
+# (make it once with scripts/make-signing-certificate.sh). The same certificate on every
+# release lets macOS keep Murmur's permissions after an update. Without it the app is
+# ad-hoc signed, and users grant the permissions again after each update.
+# Either way it is not notarized (that needs the paid Apple Developer Program), so macOS asks
+# each user to approve it once: System Settings > Privacy & Security > Open Anyway.
+# See RELEASING.md.
+#
+# MURMUR_SIGN_IDENTITY=<name>  sign with another certificate
+# MURMUR_REQUIRE_SIGNING=1     stop instead of falling back to ad-hoc (the GitHub build sets it)
 #
 # The version comes from MARKETING_VERSION in project.yml.
 set -euo pipefail
@@ -85,19 +92,36 @@ if [ ! -d "$APP" ]; then
     exit 1
 fi
 
-echo "==> Signing (ad-hoc)"
+IDENTITY="${MURMUR_SIGN_IDENTITY:-Murmur Release Signing}"
+if security find-certificate -c "$IDENTITY" >/dev/null 2>&1; then
+    SIGN="$IDENTITY"
+    echo "==> Signing with \"$IDENTITY\" (users keep their permissions after updating)"
+elif [ -n "${MURMUR_REQUIRE_SIGNING:-}" ]; then
+    echo "error: the certificate \"$IDENTITY\" is not in the keychain. See RELEASING.md." >&2
+    exit 1
+else
+    SIGN="-"
+    echo "==> Signing (ad-hoc)"
+    echo "warning: no \"$IDENTITY\" certificate, so users lose Murmur's permissions when they" >&2
+    echo "         update to this build. Run scripts/make-signing-certificate.sh once to fix that." >&2
+fi
+
 # Sign from the inside out: embedded frameworks first (Swift packages are usually linked
 # statically, so there are often none), then the app with its entitlements.
-# No hardened runtime: it is only needed for notarization (the paid path), and with an
-# ad-hoc signature its library validation can stop embedded frameworks from loading.
+# No hardened runtime: it is only needed for notarization (the paid path), and without a
+# Team ID its library validation can stop embedded frameworks from loading.
 if [ -d "$APP/Contents/Frameworks" ]; then
     find "$APP/Contents/Frameworks" -mindepth 1 -maxdepth 1 \( -name "*.framework" -o -name "*.dylib" \) -print0 |
         while IFS= read -r -d '' item; do
-            codesign --force --sign - --timestamp=none "$item"
+            codesign --force --sign "$SIGN" --timestamp=none "$item"
         done
 fi
-codesign --force --sign - --timestamp=none --entitlements Murmur/Murmur.entitlements "$APP"
+codesign --force --sign "$SIGN" --timestamp=none --entitlements Murmur/Murmur.entitlements "$APP"
 codesign --verify --strict --verbose=2 "$APP"
+# What macOS checks to recognise Murmur after an update. With the certificate it names the
+# bundle ID and the certificate, so it is the same for every release; ad-hoc it is a hash
+# of this one build.
+codesign --display --requirements - "$APP" 2>&1 | grep designated || true
 
 VERSION="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist")"
 NAME="Murmur-$VERSION"

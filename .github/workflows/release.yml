@@ -42,6 +42,30 @@ jobs:
           key: spm-${{ runner.os }}-${{ hashFiles('project.yml') }}
           restore-keys: spm-${{ runner.os }}-
 
+      # The self-signed certificate from scripts/make-signing-certificate.sh, so every release
+      # has the same signature and users keep Murmur's permissions after updating.
+      # Without the two secrets the build is ad-hoc signed (with a warning). See RELEASING.md.
+      - name: Add the signing certificate
+        env:
+          SIGNING_P12: ${{ secrets.MURMUR_SIGNING_P12 }}
+          SIGNING_PASSWORD: ${{ secrets.MURMUR_SIGNING_PASSWORD }}
+        run: |
+          if [ -z "$SIGNING_P12" ]; then
+            echo "::warning::No MURMUR_SIGNING_P12 secret, so this build is ad-hoc signed and users lose Murmur's permissions when they update. See RELEASING.md."
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/murmur-signing.keychain-db"
+          keychain_password="$(openssl rand -hex 24)"
+          printf '%s' "$SIGNING_P12" | base64 --decode > "$RUNNER_TEMP/murmur-signing.p12"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$RUNNER_TEMP/murmur-signing.p12" -k "$keychain" -P "$SIGNING_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/murmur-signing.p12"
+          echo "MURMUR_REQUIRE_SIGNING=1" >> "$GITHUB_ENV"
+
       - name: Build and pack
         run: scripts/build-release.sh
 
@@ -60,6 +84,10 @@ jobs:
           name: Murmur
           path: build/release/
           if-no-files-found: error
+
+      - name: Remove the signing keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/murmur-signing.keychain-db" 2>/dev/null || true
 
       - name: Create a draft release
         if: startsWith(github.ref, 'refs/tags/')

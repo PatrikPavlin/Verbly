@@ -138,7 +138,7 @@ final class DictationController: ObservableObject {
         guard !isStarting else { return }
         isStarting = true
 
-        Task {
+        Task { [self] in // the controller lives for the whole app
             defer { isStarting = false }
             hotkey.stop()
             lastError = nil
@@ -407,7 +407,9 @@ final class DictationController: ObservableObject {
             samples = Array(samples.dropFirst(Self.startSoundSamples))
         }
         let useVoiceCommands = voiceCommandsEnabled
-        let hints = dictionaryHintsEnabled ? dictionary.hintWords : []
+        // Dictionary words, plus "comma" so Whisper does not hear it as "Karma."
+        let hints = (dictionaryHintsEnabled ? dictionary.hintWords : [])
+            + (useVoiceCommands ? VoiceCommands.whisperHints : [])
         let useAI = aiCleanupEnabled && cleanupStatus == .ready
         let style = appStylesEnabled ? AppStyles.style(for: targetBundleID) : AppStyles.neutral
 
@@ -420,7 +422,12 @@ final class DictationController: ObservableObject {
                 // it. The AI sees the line breaks and keeps them. The dictionary comes last so
                 // its spelling wins ("iPhone", not "IPhone").
                 var text = Cleaner.basic(raw)
-                if useVoiceCommands { text = VoiceCommands.apply(text) }
+                var pressEnter = false
+                if useVoiceCommands {
+                    let commands = VoiceCommands.apply(text)
+                    text = commands.text
+                    pressEnter = commands.pressEnter
+                }
                 if useAI, !text.isEmpty {
                     isPolishing = true
                     text = await cleaner.clean(text, style: style)
@@ -430,6 +437,8 @@ final class DictationController: ObservableObject {
                     TextInserter.insert(text)
                     history.add(text)
                 }
+                // "... press enter": send the chat message, after the paste has landed.
+                if pressEnter { TextInserter.pressReturn(afterPaste: !text.isEmpty) }
             } catch {
                 // Keep the app usable: report the problem and go back to idle.
                 lastError = "Transcription failed: \(error.localizedDescription)"

@@ -88,6 +88,10 @@ Xcode asks you to **Trust & Enable** the `MLXHuggingFace` macros once. Click it,
 | Dictate hands-free | **Double-tap** the key. A lock shows in the pill; talk as long as you like, then press the key once to finish. |
 | Cancel | Press **Esc** while still holding the key (or any time in hands-free mode). Nothing is pasted, and the app you are in does not get the Esc. |
 | Start a new line or paragraph | Say **"new line"** or **"new paragraph"**. |
+| Add punctuation yourself | Say **"period"** (or "full stop"), **"comma"**, **"question mark"**, **"exclamation mark"**, **"colon"**, **"semicolon"**, **"dash"** or **"dot dot dot"**. "A period of time" or "the comma" stay words. |
+| Quote or bracket something | **"open quote"** … **"close quote"**, **"open paren"** … **"close paren"**. |
+| Take back what you just said | Say **"scratch that"**: the sentence before it is deleted. "Meet at 5. Scratch that. Meet at 6." types "Meet at 6." |
+| Send a chat message | End with **"press enter"** (or "press return"): Murmur pastes the text, then presses Return. Saying only "press enter" just presses Return. |
 | Get back lost text | Menu bar icon > **Recent Dictations**, click one to copy it, then paste with Cmd+V. It keeps the last 20, in memory only, so they are gone when Murmur quits. |
 | Use a shortcut with the same key | Just use it. Pressing another key while holding the push-to-talk key (Option+arrow, Option+e for accents) cancels the dictation quietly. |
 
@@ -112,7 +116,7 @@ Open the menu bar icon > **Settings...**
 | Speech model | Base (default, fast), Small, Large v3 (most accurate, recommended) or Large v3 Turbo (fastest large model, 16 GB+ memory). A new model is downloaded the first time you pick it; the old one keeps working until it is ready. |
 | Play sounds | A soft click when recording starts and stops, another sound when you cancel. On by default. |
 | Double-tap for hands-free | Double-tap the key to keep listening without holding it. On by default. |
-| Voice commands | Turns "new line" and "new paragraph" into line breaks. On by default. Turn it off if you need to type those words. |
+| Voice commands | Line breaks, punctuation, "scratch that" and "press enter" (see Everyday use, or "All voice commands" in Settings). On by default. Turn it off if you need to type those words. |
 | Clean up with AI | Removes filler words and false starts and fixes punctuation with a small model on your Mac. On by default. Off frees its memory. |
 | AI model | Fast (Gemma 3 1B, about 0.7 GB, default) or Better (Llama 3.2 3B, about 1.8 GB, 16 GB of memory recommended). |
 | Match the app's style | Casual tone in Messages, Slack and WhatsApp, polite in Mail, exact code names in Xcode and terminals. The list is in `AppStyles.swift`. |
@@ -134,13 +138,13 @@ so for daily use copy `Murmur.app` to `/Applications` (Product > Show Build Fold
 | Build error "requires a development team" | Create `Configs/Local.xcconfig` with your `DEVELOPMENT_TEAM` (see above), then run `xcodegen` again. |
 | Hotkey does nothing | Input Monitoring not granted, or granted after launch. Quit and run again. |
 | Text is not pasted | Accessibility not granted. Pasting into password fields is blocked by macOS. |
-| Permissions keep resetting | The code signature changed between builds. Keep one team in `Local.xcconfig`. In Accessibility and Input Monitoring, remove the old Murmur entry with the minus button and add it again. |
+| Permissions keep resetting | The code signature changed between builds. Keep one team in `Local.xcconfig`. Then menu bar icon > **Reset Murmur's permissions and restart**, and allow them again. An Xcode build and a release copy in Applications have different signatures, so switching between them does this too. |
 | Fn key opens the emoji picker | System Settings > Keyboard > "Press 🌐 key to" > Do Nothing. |
 | First run takes minutes | Model download and Core ML compile. Only once per model. |
 | Download percentage stays on one number | The percentage counts files, not bytes, and one file holds most of the model. Wait, it is still downloading. |
 | A name or word is always spelled wrong | Add it in Settings > Dictionary. |
 | A click plays when you use Right Option in shortcuts | The key starts a recording before Murmur can tell it is a shortcut. Turn off Play sounds, or pick another push-to-talk key. |
-| "New line" is typed as a line break when you wanted the words | Turn off Settings > Voice commands. |
+| "New line" or "period" turns into formatting when you wanted the words | Turn off Settings > Voice commands. |
 | Esc does not cancel | Accessibility is not granted. |
 | Output says "Thank you." on silence | Raise the silence threshold in `Transcriber.swift` (`0.003` to `0.006`). |
 | AI cleanup changed nothing | It only runs on 3 words or more, and it keeps your text whenever its result does not look like a cleaned copy (for example if it tried to answer a question). That is on purpose. |
@@ -154,7 +158,7 @@ so for daily use copy `Murmur.app` to `/Applications` (Product > Show Build Fold
 
 ```
 Hold key ──► Record mic ──► Release key ──► Whisper (on-device) ──► Cleanup ──► Voice commands ──► AI cleanup ──► Dictionary ──► Paste into focused app
- (hotkey)   (AVAudioEngine)                  (WhisperKit)          (rules)     ("new line")       (MLX model)    (your words)   (clipboard + Cmd+V)
+ (hotkey)   (AVAudioEngine)                  (WhisperKit)          (rules)     ("new line", ",")  (MLX model)    (your words)   (clipboard + Cmd+V)
                  │
                  └──► waveform in a floating pill
 ```
@@ -169,7 +173,7 @@ Hold key ──► Record mic ──► Release key ──► Whisper (on-device
 | `Microphones.swift` | Lists the Mac's microphones with Core Audio and follows plugging in and out |
 | `Transcriber.swift` | Audio to text with WhisperKit, with your dictionary words as a prompt |
 | `Cleaner.swift` | Removes tags like `[BLANK_AUDIO]` and filler words, fixes spacing and capitalization |
-| `VoiceCommands.swift` | "new line" and "new paragraph" |
+| `VoiceCommands.swift` | Spoken commands: line breaks, punctuation, "scratch that", "press enter" (and "Karma." heard for "comma") |
 | `LLMCleaner.swift` | AI cleanup with a small MLX model, plus `CleanupGuard`, which drops any result that is not a cleaned copy of what you said |
 | `AppStyles.swift` | The tone for each app (casual, email, code, notes) |
 | `CustomDictionary.swift` | Your word replacements, applied last, and the words given to Whisper as hints |

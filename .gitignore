@@ -14,3 +14,7 @@ xcuserdata/
 
 # macOS
 .DS_Store
+
+# Signing certificate backups (scripts/make-signing-certificate.sh keeps them in ~/Murmur-signing)
+*.p12
+Murmur-signing/

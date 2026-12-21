@@ -5,6 +5,32 @@ The app is ad-hoc signed and not notarized, so every user approves it once in
 System Settings > Privacy & Security > **Open Anyway**. The install steps for users are in
 `.github/release-notes.md`, which becomes the text of each release.
 
+## One time: the signing certificate (keeps permissions after updates)
+
+macOS remembers Murmur's Microphone, Accessibility and Input Monitoring permissions by its
+signature. An ad-hoc signature is new with every build, so without this step users have to
+grant the permissions again after every update. A free, self-signed certificate used for every
+release gives every release the same signature, so the permissions stay.
+
+```bash
+scripts/make-signing-certificate.sh
+```
+
+It creates the certificate **Murmur Release Signing**, adds it to your login keychain (for
+Way B below) and walks you through copying it into two GitHub secrets,
+`MURMUR_SIGNING_P12` and `MURMUR_SIGNING_PASSWORD` (for Way A). A backup goes to
+`~/Murmur-signing/`. Keep that folder private, never commit it, and keep using the same
+certificate: a new one means every user grants the permissions once more.
+
+The first time the build script signs with it, macOS may ask whether `codesign` may use the key.
+Type your Mac password and click **Always Allow**.
+
+Users still click **Open Anyway** once after each download, because the app is not notarized.
+Only the Apple Developer Program ($99/year) removes that.
+
+Releases made before the certificate were ad-hoc signed, so the first update to a signed release
+asks for the permissions one last time.
+
 ## Before every release
 
 1. Test the app on your Mac (Xcode, Cmd+R): dictation, Settings, the dictionary.
@@ -23,6 +49,7 @@ git push origin v0.1.0
 ```
 
 1. GitHub builds the app on one of its Macs (**Actions** tab, about 10 to 20 minutes).
+   If the two signing secrets are missing, the run shows a warning and the build is ad-hoc signed.
 2. When it is green, open **Releases**. There is a **draft** release with
    `Murmur-0.1.0.dmg`, `Murmur-0.1.0.zip` and `SHA256SUMS.txt` attached.
 3. Click the pencil, write what is new at the top, and press **Publish release**.
@@ -38,7 +65,8 @@ If the build fails, open the failed run in **Actions** and copy the red error li
 scripts/build-release.sh
 ```
 
-The files are in `build/release/`. Then on GitHub: **Releases > Draft a new release**,
+The files are in `build/release/`. The script signs with **Murmur Release Signing** when it is in
+your keychain. Otherwise it signs ad-hoc and prints a warning. Then on GitHub: **Releases > Draft a new release**,
 create the tag (for example `v0.1.0`), paste the text of `.github/release-notes.md`,
 attach the three files from `build/release/` and press **Publish release**.
 
@@ -59,13 +87,16 @@ To see what users see, download the `.dmg` from the release page in Safari, then
   Public repositories also get free GitHub Mac build minutes. On a private repository the
   Mac builds use up the small free monthly allowance quickly, which is why the workflow
   only runs for tags and by hand.
-- **Permissions after updates.** Each ad-hoc signed build has a new signature, so macOS can
-  forget Murmur's Accessibility and Input Monitoring permissions after an update. Users then
-  remove Murmur in those lists and add it again (the release notes explain this).
-  Two ways to fix it later:
-  - A free self-signed certificate used for every release keeps the permissions (users still
-    click Open Anyway once).
-  - The Apple Developer Program ($99/year) removes the Open Anyway step too (Developer ID
-    signing and notarization).
+- **Permissions after updates.** Kept as long as every release is signed with the same
+  certificate (see the first section). If a user's permissions still break, the Murmur menu has
+  **Reset Murmur's permissions and restart**, which removes Murmur's old entries
+  (`tccutil reset`) so macOS asks again.
+- **Xcode builds and the release copy.** Xcode signs with your Apple Development certificate,
+  releases with Murmur Release Signing. macOS keeps one permission entry per app ID, so if you
+  switch between an Xcode build and a release copy in Applications, each one makes macOS forget
+  the other's permissions. Use the reset item in the menu when that happens.
+- **Apple Developer Program ($99/year).** Developer ID signing and notarization remove the
+  Open Anyway step too. Switching to it changes the signature once, so users grant the
+  permissions one more time.
 - **Homebrew.** Possible later with your own tap (`homebrew-tap` repository) pointing at the
   `.zip` or `.dmg`. Users still see the Open Anyway step.

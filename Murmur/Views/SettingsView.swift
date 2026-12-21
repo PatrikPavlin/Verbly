@@ -32,6 +32,23 @@ struct SettingsView: View {
         .frame(width: 480, height: 640)
     }
 
+    /// Shown under "All voice commands". The rules are in VoiceCommands.swift.
+    private struct VoiceCommandHelp {
+        let say: String
+        let result: String
+    }
+
+    private static let voiceCommandList: [VoiceCommandHelp] = [
+        .init(say: "new line, new paragraph", result: "line break, blank line"),
+        .init(say: "period (full stop), comma", result: ".  ,"),
+        .init(say: "question mark, exclamation mark", result: "?  !"),
+        .init(say: "colon, semicolon, dash, dot dot dot", result: ":  ;  —  ..."),
+        .init(say: "open quote … close quote", result: "\"…\""),
+        .init(say: "open paren … close paren", result: "(…)"),
+        .init(say: "scratch that", result: "deletes the sentence before it"),
+        .init(say: "press enter (at the end)", result: "pastes, then presses Return"),
+    ]
+
     private var general: some View {
         Form {
             Section("Dictation") {
@@ -62,9 +79,23 @@ struct SettingsView: View {
                 Toggle("Play sounds", isOn: $playSounds)
 
                 Toggle("Voice commands", isOn: $voiceCommands)
-                Text("Say \"new line\" or \"new paragraph\". Turn off if you need to type those words.")
+                Text("Say \"new line\", \"comma\", \"scratch that\" or \"press enter\". Turn off if you need to type those words.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if voiceCommands {
+                    DisclosureGroup("All voice commands") {
+                        Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
+                            ForEach(Self.voiceCommandList, id: \.say) { command in
+                                GridRow {
+                                    Text(command.say)
+                                    Text(command.result).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .font(.caption)
+                        .padding(.vertical, 4)
+                    }
+                }
             }
 
             Section("AI cleanup") {

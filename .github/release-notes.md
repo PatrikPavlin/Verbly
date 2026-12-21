@@ -22,7 +22,8 @@ Then follow **First launch** in the [README](https://github.com/PatrikPavlin/Mur
 
 ## Updating from an older version
 
-Quit Murmur, replace it in Applications with the new one and open it.
-If the hotkey or pasting stops working, open **System Settings > Privacy & Security**,
-and in **Accessibility** and **Input Monitoring** remove Murmur with the minus button and add it again.
-(Each free build has a new signature, so macOS can forget its permissions.)
+Quit Murmur, replace it in Applications with the new one and open it (and click **Open Anyway** once more).
+Murmur keeps its permissions across updates.
+
+If Murmur still asks for permissions that are switched on (this can happen once, when you update from an
+older version), click the menu bar icon > **Reset Murmur's permissions and restart**, then allow them again.

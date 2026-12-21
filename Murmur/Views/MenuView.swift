@@ -15,6 +15,9 @@ struct MenuView: View {
             Text("After granting Input Monitoring, restart Murmur.")
             Button("Try again")                       { controller.start() }
             Button("Restart Murmur")                  { Permissions.relaunch() }
+            Divider()
+            Text("Switched on but Murmur still asks? (common after an update)")
+            Button("Reset Murmur's permissions and restart") { Permissions.resetAndRelaunch() }
         case .loadingModel:
             switch controller.loadPhase {
             case .downloading(let fraction):
