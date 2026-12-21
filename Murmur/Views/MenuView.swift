@@ -12,8 +12,9 @@ struct MenuView: View {
             Button("Open Microphone settings")        { Permissions.openSettings(.microphone) }
             Button("Open Input Monitoring settings")  { Permissions.openSettings(.inputMonitoring) }
             Button("Open Accessibility settings")     { Permissions.openSettings(.accessibility) }
-            Text("After granting Input Monitoring, quit and reopen Murmur.")
+            Text("After granting Input Monitoring, restart Murmur.")
             Button("Try again")                       { controller.start() }
+            Button("Restart Murmur")                  { Permissions.relaunch() }
         case .loadingModel:
             switch controller.loadPhase {
             case .downloading(let fraction):

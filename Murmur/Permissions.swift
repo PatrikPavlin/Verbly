@@ -40,6 +40,19 @@ enum Permissions {
         _ = CGRequestListenEventAccess()
     }
 
+    // MARK: Relaunch
+
+    /// macOS often lets an app use a new Input Monitoring permission only after it restarts.
+    /// Opens a fresh copy of Murmur, then quits this one.
+    @MainActor
+    static func relaunch() {
+        let config = NSWorkspace.OpenConfiguration()
+        config.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: config) { _, _ in
+            DispatchQueue.main.async { NSApplication.shared.terminate(nil) }
+        }
+    }
+
     // MARK: Settings deep links
 
     enum Pane: String {
