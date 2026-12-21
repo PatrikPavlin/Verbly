@@ -91,7 +91,7 @@ echo "The first time scripts/build-release.sh signs, macOS may ask whether codes
 echo "the key: type your Mac password and click Always Allow."
 echo
 echo "Next: give the certificate to GitHub, so releases built there are signed the same way."
-echo "On github.com/PatrikPavlin/Murmur: Settings > Secrets and variables > Actions >"
+echo "On github.com/PatrikPavlin/Verbly: Settings > Secrets and variables > Actions >"
 echo "New repository secret. Make two secrets:"
 echo
 

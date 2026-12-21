@@ -15,7 +15,7 @@ There is no cloud, no account and no subscription.
 
 Needs an Apple Silicon Mac (M1 or newer) with macOS 14 (Sonoma) or newer.
 
-1. Download the latest **Verbly-x.y.z.dmg** from [Releases](https://github.com/PatrikPavlin/Murmur/releases),
+1. Download the latest **Verbly-x.y.z.dmg** from [Releases](https://github.com/PatrikPavlin/Verbly/releases),
    open it and drag **Verbly** into **Applications**.
 2. Open Verbly. macOS says it cannot check it for malware and does not open it. This is expected:
    Verbly is free and not notarized by Apple, which needs a paid developer account.
@@ -49,7 +49,7 @@ You need:
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`
 
 ```bash
-git clone https://github.com/PatrikPavlin/Murmur.git Verbly
+git clone https://github.com/PatrikPavlin/Verbly.git
 cd Verbly
 
 # 1. Your signing team (one time). macOS ties permissions to the code signature,

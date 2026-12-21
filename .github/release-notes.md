@@ -18,7 +18,7 @@ Or, in Terminal, instead of steps 2 and 3:
 xattr -dr com.apple.quarantine /Applications/Verbly.app
 ```
 
-Then follow **First launch** in the [README](https://github.com/PatrikPavlin/Murmur#first-launch): allow the microphone, Accessibility and Input Monitoring.
+Then follow **First launch** in the [README](https://github.com/PatrikPavlin/Verbly#first-launch): allow the microphone, Accessibility and Input Monitoring.
 
 ## Updating from Murmur
 
