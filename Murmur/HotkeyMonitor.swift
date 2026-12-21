@@ -103,6 +103,7 @@ final class HotkeyMonitor {
             // macOS disables taps that are slow. Turn them back on.
             if let tap = monitor.tap { CGEvent.tapEnable(tap: tap, enable: true) }
             if let tap = monitor.keyTap { CGEvent.tapEnable(tap: tap, enable: true) }
+            monitor.resyncKey()
             return Unmanaged.passUnretained(event)
         case .flagsChanged:
             monitor.handleFlags(event)
@@ -176,6 +177,15 @@ final class HotkeyMonitor {
             updateKeyTap()
             DispatchQueue.main.async { self.onRelease?() }
         }
+    }
+
+    /// While a tap was turned off, its events were lost. If that included the key's release,
+    /// Murmur would think the key is still held and keep listening. Ask the keyboard instead.
+    private func resyncKey() {
+        guard isDown, !CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(key.keyCode)) else { return }
+        isDown = false
+        updateKeyTap()
+        DispatchQueue.main.async { self.onRelease?() }
     }
 
     /// Returns nil to keep the event from the app (only Esc), or the event to pass it on.
