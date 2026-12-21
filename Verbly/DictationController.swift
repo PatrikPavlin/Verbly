@@ -15,12 +15,17 @@ enum SettingsKey {
     static let handsFree = "handsFree"         // on by default
     static let microphone = "microphone"       // Core Audio UID; missing = macOS default input
     static let dictionaryHints = "dictionaryHints" // on by default
+    static let voiceEdit = "voiceEdit"         // on by default
+    static let voiceEditKey = "voiceEditKey"   // PushToTalkKey id; missing = Right Command
 }
 
 /// The state machine that wires everything together:
 ///
 ///     loadingModel → idle ⇄ recording → transcribing → idle
 ///                      └── needsPermissions / error
+///
+/// The same states serve voice edit (`isEditing`): the recording is an instruction, and
+/// "transcribing" also covers the AI rewrite of the selected text.
 ///
 /// The AI cleanup model loads on the side and never blocks dictation: until it is
 /// ready (or if it fails), the rule-based cleaner alone is used.
@@ -48,6 +53,14 @@ final class DictationController: ObservableObject {
     @Published private(set) var isPolishing = false
     /// How the current recording is controlled, for the pill (a lock in hands-free mode).
     @Published private(set) var recordingMode: RecordingMode = .holding
+
+    /// Voice edit on or off, and its key, chosen in Settings. On, with Right Command, by default.
+    @Published private(set) var voiceEditEnabled: Bool
+    @Published private(set) var voiceEditKey: PushToTalkKey
+    /// True while recording or carrying out a voice edit instead of a dictation.
+    @Published private(set) var isEditing = false
+    /// A short message in the pill ("Select some text first"), gone after a moment.
+    @Published private(set) var pillNotice: String?
 
     /// The AI cleanup model, chosen in Settings, and where it is.
     @Published private(set) var cleanupModel: CleanupModel
@@ -82,6 +95,11 @@ final class DictationController: ObservableObject {
     /// Whether this recording began with a start sound, whose first 0.15 s are then dropped.
     private var playedStartSound = false
     private var isStarting = false
+    /// Changes with every recording, so late results from an older one are ignored.
+    private var recordingID = UUID()
+    /// Reads the selected text for a voice edit, started when the edit key is pressed.
+    private var selectionTask: Task<String?, Never>?
+    private var noticeTimer: Task<Void, Never>?
 
     /// The start sound is short (every choice is 0.15 s at most), but the mic can pick it up
     /// from the speakers. Its 0.15 s (16 kHz) are dropped from the recording, or a near-silent
@@ -109,8 +127,13 @@ final class DictationController: ObservableObject {
             SettingsKey.appStyles: true,
             SettingsKey.handsFree: true,
             SettingsKey.dictionaryHints: true,
+            SettingsKey.voiceEdit: true,
         ])
-        pushToTalkKey = PushToTalkKey.with(id: defaults.string(forKey: SettingsKey.pushToTalkKey)) ?? .rightOption
+        let dictationKey = PushToTalkKey.with(id: defaults.string(forKey: SettingsKey.pushToTalkKey)) ?? .rightOption
+        pushToTalkKey = dictationKey
+        voiceEditEnabled = defaults.bool(forKey: SettingsKey.voiceEdit)
+        voiceEditKey = PushToTalkKey.editKey(savedID: defaults.string(forKey: SettingsKey.voiceEditKey),
+                                             dictationKey: dictationKey)
         model = WhisperModel.with(id: defaults.string(forKey: SettingsKey.model)) ?? .default
         cleanupModel = CleanupModel.with(id: defaults.string(forKey: SettingsKey.cleanupModel)) ?? .default
         microphoneUID = defaults.string(forKey: SettingsKey.microphone)
@@ -118,6 +141,8 @@ final class DictationController: ObservableObject {
     }
 
     var aiCleanupEnabled: Bool { UserDefaults.standard.bool(forKey: SettingsKey.aiCleanup) }
+    /// AI cleanup and voice edit share one model, loaded while either is on.
+    private var wantsAIModel: Bool { aiCleanupEnabled || voiceEditEnabled }
     private var appStylesEnabled: Bool { UserDefaults.standard.bool(forKey: SettingsKey.appStyles) }
     private var handsFreeEnabled: Bool { UserDefaults.standard.bool(forKey: SettingsKey.handsFree) }
 
@@ -171,8 +196,9 @@ final class DictationController: ObservableObject {
             }
 
             hotkey.key = pushToTalkKey
-            hotkey.onPress    = { [weak self] in self?.keyPressed() }
-            hotkey.onRelease  = { [weak self] in self?.keyReleased() }
+            hotkey.editKey = voiceEditEnabled ? voiceEditKey : nil
+            hotkey.onPress    = { [weak self] role in self?.keyPressed(role) }
+            hotkey.onRelease  = { [weak self] _ in self?.keyReleased() }
             hotkey.onCancel   = { [weak self] in self?.cancelRecording(quietly: false) }
             hotkey.onOtherKey = { [weak self] in self?.cancelRecording(quietly: true) }
 
@@ -184,7 +210,7 @@ final class DictationController: ObservableObject {
 
             state = .idle
             // Only the first time: "Try again" must not start a second download.
-            if aiCleanupEnabled, cleanupLoad == nil { loadCleanupModel() }
+            if wantsAIModel, cleanupLoad == nil { loadCleanupModel() }
         }
     }
 
@@ -195,11 +221,36 @@ final class DictationController: ObservableObject {
     }
 
     /// Takes effect right away: the next key press uses the new key.
+    /// Picking the voice edit key swaps the two keys.
     func setPushToTalkKey(_ key: PushToTalkKey) {
         guard key != pushToTalkKey, state != .recording else { return }
+        let old = pushToTalkKey
         pushToTalkKey = key
         hotkey.key = key
         UserDefaults.standard.set(key.id, forKey: SettingsKey.pushToTalkKey)
+        if voiceEditKey == key { setVoiceEditKey(old) }
+    }
+
+    // MARK: Voice edit settings
+
+    func setVoiceEdit(_ enabled: Bool) {
+        guard enabled != voiceEditEnabled else { return }
+        voiceEditEnabled = enabled
+        UserDefaults.standard.set(enabled, forKey: SettingsKey.voiceEdit)
+        hotkey.editKey = enabled ? voiceEditKey : nil
+        updateAIModel()
+    }
+
+    /// Picking the push-to-talk key swaps the two keys.
+    func setVoiceEditKey(_ key: PushToTalkKey) {
+        guard key != voiceEditKey, state != .recording else { return }
+        if key == pushToTalkKey {
+            setPushToTalkKey(voiceEditKey) // swaps, and comes back here with the old key
+            return
+        }
+        voiceEditKey = key
+        UserDefaults.standard.set(key.id, forKey: SettingsKey.voiceEditKey)
+        hotkey.editKey = voiceEditEnabled ? key : nil
     }
 
     /// Takes effect on the next recording. nil = follow the macOS default input.
@@ -250,11 +301,16 @@ final class DictationController: ObservableObject {
 
     // MARK: AI cleanup
 
-    /// Turned on and off in Settings. Off frees the model's memory.
+    /// Turned on and off in Settings. Off frees the model's memory, unless voice edit uses it.
     func setAICleanup(_ enabled: Bool) {
         UserDefaults.standard.set(enabled, forKey: SettingsKey.aiCleanup)
-        if enabled {
-            loadCleanupModel()
+        updateAIModel()
+    }
+
+    /// Loads the model when AI cleanup or voice edit wants it, frees it when neither does.
+    private func updateAIModel() {
+        if wantsAIModel {
+            if cleanupStatus == .off { loadCleanupModel() }
         } else {
             cleanupLoad?.cancel()
             cleanupLoad = nil
@@ -267,7 +323,7 @@ final class DictationController: ObservableObject {
         guard newModel != cleanupModel else { return }
         cleanupModel = newModel
         UserDefaults.standard.set(newModel.id, forKey: SettingsKey.cleanupModel)
-        if aiCleanupEnabled { loadCleanupModel() }
+        if wantsAIModel { loadCleanupModel() }
     }
 
     /// Loads in the background. Dictation keeps working with the rule-based cleaner meanwhile.
@@ -292,7 +348,7 @@ final class DictationController: ObservableObject {
     }
 
     private func showCleanupProgress(_ status: CleanupStatus, for model: CleanupModel) {
-        guard model == cleanupModel, aiCleanupEnabled, cleanupStatus != .ready else { return }
+        guard model == cleanupModel, wantsAIModel, cleanupStatus != .ready else { return }
         // Whole-percent steps only, so Settings does not redraw hundreds of times.
         if case .downloading(let old) = cleanupStatus, case .downloading(let new) = status,
            Int(old * 100) == Int(new * 100) {
@@ -406,11 +462,16 @@ final class DictationController: ObservableObject {
 
     // MARK: Recording
 
-    /// A press of the push-to-talk key.
-    private func keyPressed() {
+    /// A press of the push-to-talk key or the voice edit key.
+    private func keyPressed(_ role: HotkeyRole) {
         switch (state, recordingMode) {
         case (.idle, _):
-            beginRecording()
+            if role == .edit {
+                beginEdit()
+            } else {
+                isEditing = false
+                beginRecording()
+            }
         case (.recording, .pendingLock):
             // Second tap: hands-free. The recording that started with the first tap goes on.
             pendingLockTimer?.cancel()
@@ -418,7 +479,7 @@ final class DictationController: ObservableObject {
             hotkey.watchesEscape = true
             if playsSounds { DictationSound.lock.play() }
         case (.recording, .locked):
-            finishRecording() // a press ends hands-free dictation
+            finishRecording() // a press of either key ends hands-free dictation
         default:
             break
         }
@@ -448,6 +509,8 @@ final class DictationController: ObservableObject {
 
     private func beginRecording() {
         guard state == .idle else { return }
+        recordingID = UUID()
+        clearNotice()
         targetBundleID = AppStyles.frontmostBundleID
         recordingMode = .holding
         levels.reset() // no leftover waveform from last time
@@ -462,6 +525,7 @@ final class DictationController: ObservableObject {
             try recorder.start()
         } catch {
             lastError = "Microphone error: \(error.localizedDescription)"
+            isEditing = false
             return
         }
         playedStartSound = playsSounds && startSound != .off
@@ -477,6 +541,7 @@ final class DictationController: ObservableObject {
         guard state == .recording else { return }
         _ = recorder.stop()
         endHandsFree()
+        endEdit()
         state = .idle
         pill.hide()
     }
@@ -496,6 +561,10 @@ final class DictationController: ObservableObject {
         if playsSounds { DictationSound.stop(stopSound).play() }
         if playedStartSound {
             samples = Array(samples.dropFirst(Self.startSoundSamples))
+        }
+        if isEditing {
+            finishEdit(samples)
+            return
         }
         let useVoiceCommands = voiceCommandsEnabled
         // Dictionary words, plus "comma" so Whisper does not hear it as "Karma."
@@ -546,9 +615,120 @@ final class DictationController: ObservableObject {
         guard state == .recording else { return }
         _ = recorder.stop()
         endHandsFree()
+        endEdit()
         state = .idle
         pill.hide()
         if !quietly, playsSounds { DictationSound.cancel.play() }
+    }
+
+    // MARK: Voice edit
+
+    /// The edit key was pressed: record the instruction, and meanwhile read the selection.
+    private func beginEdit() {
+        guard voiceEditEnabled else { return }
+        switch cleanupStatus {
+        case .ready:
+            break
+        case .failed:
+            showNotice("AI model did not load")
+            return
+        default:
+            showNotice("AI model is still loading")
+            return
+        }
+
+        isEditing = true
+        beginRecording()
+        guard state == .recording else { return } // the mic failed
+
+        let id = recordingID
+        let task = Task { await TextInserter.selectedText() }
+        selectionTask = task
+        Task {
+            let selection = await task.value
+            // Nothing to edit: stop now instead of after you have spoken.
+            guard selection == nil, state == .recording, recordingID == id else { return }
+            cancelRecording(quietly: false)
+            showNotice("Select some text first")
+        }
+    }
+
+    private func endEdit() {
+        isEditing = false
+        selectionTask?.cancel()
+        selectionTask = nil
+    }
+
+    /// Transcribes the instruction, has the AI model rewrite the selection, and pastes the
+    /// result over it. If you switched apps meanwhile, the result goes on the clipboard instead.
+    private func finishEdit(_ samples: [Float]) {
+        let selectionTask = self.selectionTask
+        let app = targetBundleID
+        let hints = dictionaryHintsEnabled ? dictionary.hintWords : []
+
+        isPolishing = false
+        state = .transcribing
+        Task {
+            var notice: String?
+            if let selection = await selectionTask?.value, selection.count > VoiceEdit.maxSelectionLength {
+                notice = "Selection is too long to edit"
+            } else if let selection = await selectionTask?.value {
+                do {
+                    let raw = try await transcriber.transcribe(samples, hints: hints)
+                    let instruction = dictionary.apply(to: Cleaner.basic(raw))
+                    if instruction.isEmpty {
+                        notice = "Did not hear an instruction"
+                    } else {
+                        isPolishing = true
+                        if let edited = await cleaner.edit(selection, instruction: instruction) {
+                            if edited == selection {
+                                notice = "Nothing to change"
+                            } else if AppStyles.frontmostBundleID == app {
+                                TextInserter.insert(edited) // replaces the selection
+                                history.add(edited)
+                            } else {
+                                TextInserter.copy(edited)
+                                history.add(edited)
+                                notice = "Edit copied. Paste with Cmd+V"
+                            }
+                        } else {
+                            notice = "Could not edit that, try again"
+                        }
+                    }
+                } catch {
+                    lastError = "Transcription failed: \(error.localizedDescription)"
+                }
+            } else {
+                notice = "Select some text first"
+            }
+            isPolishing = false
+            endEdit()
+            state = .idle
+            if let notice {
+                showNotice(notice)
+            } else {
+                pill.hide()
+            }
+        }
+    }
+
+    /// Shows a short message in the pill for a moment.
+    private func showNotice(_ text: String) {
+        noticeTimer?.cancel()
+        pillNotice = text
+        pill.show(controller: self)
+        noticeTimer = Task {
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            pillNotice = nil
+            if state == .idle { pill.hide() }
+        }
+    }
+
+    private func clearNotice() {
+        noticeTimer?.cancel()
+        noticeTimer = nil
+        pillNotice = nil
     }
 
     // MARK: History

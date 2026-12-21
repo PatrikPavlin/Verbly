@@ -29,6 +29,12 @@ struct MenuView: View {
         case .error(let message):
             Text(message)
             Button("Try again") { controller.start() }
+        case .recording where controller.isEditing:
+            if controller.recordingMode == .locked {
+                Text("Listening for an edit hands-free... press \(controller.voiceEditKey.name) to stop, Esc to cancel")
+            } else {
+                Text("Listening for an edit... release \(controller.voiceEditKey.name) to stop, Esc to cancel")
+            }
         case .recording:
             if controller.recordingMode == .locked {
                 Text("Listening hands-free... press \(controller.pushToTalkKey.name) to stop, Esc to cancel")
@@ -36,9 +42,16 @@ struct MenuView: View {
                 Text("Listening... release \(controller.pushToTalkKey.name) to stop, Esc to cancel")
             }
         case .transcribing:
-            Text(controller.isPolishing ? "Polishing..." : "Transcribing...")
+            if controller.isEditing {
+                Text(controller.isPolishing ? "Editing..." : "Transcribing...")
+            } else {
+                Text(controller.isPolishing ? "Polishing..." : "Transcribing...")
+            }
         case .idle:
             Text("Hold \(controller.pushToTalkKey.name) to dictate, double-tap for hands-free")
+            if controller.voiceEditEnabled {
+                Text("Select text and hold \(controller.voiceEditKey.name) to edit it by voice")
+            }
         }
 
         if let lastError = controller.lastError {
