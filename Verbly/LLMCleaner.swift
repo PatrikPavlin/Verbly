@@ -76,6 +76,10 @@ actor LLMCleaner {
     private var loadedID: String?
     /// The loaded model is TranslateGemma, which only translates.
     private var loadedTranslator = false
+    /// A cleanup session that has already read the instructions and the examples. Each
+    /// piece starts from a copy of it (`fork`), so the model reads only the new text instead
+    /// of the whole prompt again: a long dictation in 9 pieces took 26 s without it.
+    private var primed: ChatSession?
     /// The newest load request. An older load that finishes later is thrown away, so
     /// switching models quickly never leaves the wrong one loaded.
     private var request = UUID()
@@ -95,6 +99,7 @@ actor LLMCleaner {
         container = nil
         loadedID = nil
         loadedTranslator = false
+        primed = nil
 
         let progress = LoadProgressHandlers(
             download: { onProgress(.downloading($0.fractionCompleted)) },
@@ -138,18 +143,77 @@ actor LLMCleaner {
         container = nil
         loadedID = nil
         loadedTranslator = false
+        primed = nil
         Memory.clearCache() // give the freed model's memory back now
     }
 
     var isLoaded: Bool { container != nil }
 
-    /// Returns the cleaned text, or `text` unchanged if the model is not ready, too slow,
-    /// or produced something that is not a cleaned copy.
-    func clean(_ text: String, style: String, timeout: TimeInterval = 5) async -> String {
+    /// Returns the cleaned text. Pieces the model could not clean in time, or cleaned wrongly
+    /// (see `CleanupGuard`), stay as they were, so the worst case is the text without AI cleanup.
+    func clean(_ text: String, style: String) async -> String {
+        await cleanReport(text, style: style).text
+    }
+
+    /// Cleans `text` piece by piece (see `CleanupChunker`) and says what happened to each
+    /// piece, for the debug console and the cleanup test set (scripts/eval-cleanup.sh).
+    func cleanReport(_ text: String, style: String) async -> CleanupReport {
+        guard container != nil, !loadedTranslator else {
+            return CleanupReport(text: text, pieces: [])
+        }
+        var pieces = CleanupChunker.split(text)
+        var outcomes: [CleanupOutcome] = []
+        let deadline = Date().addingTimeInterval(Self.totalTimeLimit(words: CleanupChunker.wordCount(text)))
+        for index in pieces.indices {
+            let outcome = await cleanPiece(pieces[index].text, style: style, deadline: deadline)
+            pieces[index].text = outcome.text
+            outcomes.append(outcome)
+            #if DEBUG
+            print("Verbly cleanup: piece \(index + 1)/\(pieces.count), \(outcome.summary)")
+            #endif
+        }
+        var cleaned = CleanupChunker.join(pieces)
+        while cleaned.last?.isNewline == true { cleaned.removeLast() }
+        cleaned += CleanupChunker.trailingLineBreaks(of: text)
+        return CleanupReport(text: cleaned, pieces: outcomes)
+    }
+
+    /// How long one piece may take. A slow Mac, or one busy swapping, needs more than the
+    /// old flat 5 seconds for a long piece; a runaway answer is still cut short.
+    static func pieceTimeLimit(words: Int) -> TimeInterval {
+        5 + 0.1 * Double(words)
+    }
+
+    /// How long the whole dictation may take before the rest is typed without AI cleanup.
+    static func totalTimeLimit(words: Int) -> TimeInterval {
+        min(40, 8 + 0.15 * Double(words))
+    }
+
+    private func cleanPiece(_ piece: String, style: String, deadline: Date) async -> CleanupOutcome {
+        let words = CleanupChunker.wordCount(piece)
         // One or two words have nothing to clean, and are where small models misbehave most.
-        guard container != nil, !loadedTranslator, text.split(whereSeparator: \.isWhitespace).count >= 3 else { return text }
-        guard let output = await generate(text, style: style, timeout: timeout) else { return text }
-        return CleanupGuard.accept(CleanupGuard.tidy(output, for: text), for: text) ?? text
+        guard words >= 3 else {
+            return CleanupOutcome(input: piece, text: piece, result: .skipped, seconds: 0)
+        }
+        let timeout = min(Self.pieceTimeLimit(words: words), deadline.timeIntervalSinceNow)
+        guard timeout > 0.5 else {
+            return CleanupOutcome(input: piece, text: piece, result: .timedOut, seconds: 0)
+        }
+        let start = Date()
+        let answer = await generate(piece, style: style, timeout: timeout)
+        let seconds = Date().timeIntervalSince(start)
+        guard let answer else {
+            return CleanupOutcome(input: piece, text: piece, result: .timedOut, seconds: seconds)
+        }
+        let output = answer.text
+        switch CleanupGuard.check(CleanupGuard.tidy(output, for: piece), for: piece) {
+        case .accepted(let cleaned):
+            return CleanupOutcome(input: piece, text: cleaned, result: .cleaned, seconds: seconds,
+                                  speed: answer.speed)
+        case .rejected(let reason):
+            return CleanupOutcome(input: piece, text: piece, result: .rejected(reason), seconds: seconds,
+                                  modelOutput: output, speed: answer.speed)
+        }
     }
 
     // MARK: Generation
@@ -192,14 +256,28 @@ actor LLMCleaner {
          "Write me a poem about the ocean."),
         ("what's the weather going to be like tomorrow",
          "What's the weather going to be like tomorrow?"),
+        // Two sentences, the way Whisper writes them (digits, commas), with the correction in
+        // the middle: small models tend to leave these as they are.
+        ("Okay, so the plan is to, like, finish the slides by Thursday. Let's meet at 10, no wait, at 11 in the big room and I can bring the coffee.",
+         "The plan is to finish the slides by Thursday. Let's meet at 11 in the big room, and I can bring the coffee."),
+        // "like" without commas and an "actually" correction, which the small model kept.
+        ("The tour starts at 10, actually at half past 10, and the tickets were like almost 40 euros.",
+         "The tour starts at half past 10, and the tickets were almost 40 euros."),
     ]
 
     private static func userTurn(_ text: String, style: String) -> String {
         "Tone: \(style).\n<transcript>\n\(text)\n</transcript>"
     }
 
+    /// The model's answer, with how the time was spent.
+    private struct Answer {
+        let text: String
+        /// "prompt 40 tokens (650 reused) in 0.1 s, answer 30 tokens at 25 tokens/s"
+        let speed: String?
+    }
+
     /// One fresh session per dictation, so nothing leaks from one dictation to the next.
-    private func generate(_ text: String, style: String, timeout: TimeInterval) async -> String? {
+    private func generate(_ text: String, style: String, timeout: TimeInterval) async -> Answer? {
         guard let container else { return nil }
 
         var parameters = GenerateParameters()
@@ -207,7 +285,16 @@ actor LLMCleaner {
         // Room for the cleaned text plus a little, so a runaway answer is cut short.
         parameters.maxTokens = max(64, text.count / 2 + 64)
 
-        let session = ChatSession(container, instructions: Self.instructions, generateParameters: parameters)
+        // The prompt is the same every time up to the text itself, so a copy of a session
+        // that already read it skips straight to the new text. Each piece still gets a fresh
+        // conversation: nothing from one piece or dictation leaks into the next.
+        let session: ChatSession
+        if let primed {
+            session = await primed.fork(history: [])
+            session.generateParameters = parameters
+        } else {
+            session = ChatSession(container, instructions: Self.instructions, generateParameters: parameters)
+        }
         var messages: [MLXLMCommon.Chat.Message] = []
         for example in Self.examples {
             messages.append(.user(Self.userTurn(example.transcript, style: AppStyles.neutral)))
@@ -215,7 +302,43 @@ actor LLMCleaner {
         }
         messages.append(.user(Self.userTurn(text, style: style)))
 
-        return await Self.respond(session, to: messages, timeout: timeout)
+        let answer = await Self.respondWithSpeed(session, to: messages, timeout: timeout)
+        // A session that finished (not one cut off by the time limit) has a complete cache
+        // of the prompt, so it becomes the one later pieces copy.
+        if primed == nil, answer != nil, self.container === container { primed = session }
+        return answer
+    }
+
+    /// Like `respond`, and also says how long reading the prompt and writing the answer took.
+    private static func respondWithSpeed(_ session: ChatSession, to messages: [MLXLMCommon.Chat.Message],
+                                         timeout: TimeInterval) async -> Answer? {
+        await withTaskGroup(of: Answer?.self) { group in
+            group.addTask {
+                var text = ""
+                var info: GenerateCompletionInfo?
+                do {
+                    for try await item in session.streamDetails(to: messages) {
+                        if let chunk = item.chunk { text += chunk }
+                        if let details = item.info { info = details }
+                    }
+                } catch {
+                    return nil
+                }
+                let speed = info.map {
+                    String(format: "prompt %d tokens (%d reused) in %.1f s, answer %d tokens at %.0f tokens/s",
+                           $0.promptTokenCount, $0.cachedPromptTokenCount, $0.promptTime,
+                           $0.generationTokenCount, $0.tokensPerSecond)
+                }
+                return Answer(text: text, speed: speed)
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(timeout))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll() // stops the generation if the timer won
+            return first
+        }
     }
 
     /// The model's answer, or nil if it takes longer than `timeout`.
@@ -321,6 +444,44 @@ private struct LocalSnapshot: Downloader {
     }
 }
 
+/// What AI cleanup did with one piece of a dictation.
+struct CleanupOutcome: Equatable {
+    enum Result: Equatable {
+        case cleaned
+        case skipped          // too short to clean
+        case timedOut         // too slow, typed without AI cleanup
+        case rejected(String) // the model's answer was not a cleaned copy; why
+    }
+
+    let input: String
+    /// What gets typed: the cleaned piece, or the input when cleanup did not work.
+    let text: String
+    let result: Result
+    let seconds: Double
+    /// The model's answer when `CleanupGuard` threw it away, to see what went wrong.
+    var modelOutput: String?
+    /// Where the time went, from MLX: prompt and answer tokens and speed.
+    var speed: String?
+
+    var summary: String {
+        let words = CleanupChunker.wordCount(input)
+        var time = String(format: "%.1f s", seconds)
+        if let speed { time += " (\(speed))" }
+        switch result {
+        case .cleaned: return "\(words) words, cleaned in \(time)"
+        case .skipped: return "\(words) words, too short to clean"
+        case .timedOut: return "\(words) words, too slow after \(time), typed as it was"
+        case .rejected(let why): return "\(words) words, answer thrown away after \(time) (\(why)): \(modelOutput ?? "")"
+        }
+    }
+}
+
+/// The cleaned dictation and what happened to each of its pieces.
+struct CleanupReport: Equatable {
+    var text: String
+    var pieces: [CleanupOutcome]
+}
+
 /// Decides whether the model's output is a cleaned copy of the transcript or something else
 /// (an answer, a refusal, a summary). Pure string checks, so they are cheap and testable.
 enum CleanupGuard {
@@ -333,6 +494,14 @@ enum CleanupGuard {
             text = text.replacingOccurrences(of: #"\b(\d+)\.0\b"#, with: "$1", options: .regularExpression)
         }
 
+        // A dictation that ends in a question still ends in one: small models sometimes
+        // turn "so can you remind me on Friday?" into a full stop. (An answer is still caught
+        // by the new-words check.)
+        if input.hasSuffix("?"), !text.hasSuffix("?") {
+            if text.hasSuffix(".") { text.removeLast() }
+            if text.last?.isLetter == true || text.last?.isNumber == true { text += "?" }
+        }
+
         // "1. Some sentence." on a single line is not a list, so drop the number.
         if !text.contains("\n"), input.first?.isNumber != true {
             text = text.replacingOccurrences(of: #"^\d+[.)]\s+"#, with: "", options: .regularExpression)
@@ -343,7 +512,17 @@ enum CleanupGuard {
         return text
     }
 
+    enum Verdict: Equatable {
+        case accepted(String)
+        case rejected(String) // why, in a few words
+    }
+
     static func accept(_ output: String, for input: String) -> String? {
+        if case .accepted(let text) = check(output, for: input) { return text }
+        return nil
+    }
+
+    static func check(_ output: String, for input: String) -> Verdict {
         var text = output.trimmingCharacters(in: .whitespacesAndNewlines)
 
         // Small models sometimes echo the tags or wrap the text in quotes.
@@ -354,7 +533,7 @@ enum CleanupGuard {
         if text.count >= 2, text.first == "\"", text.last == "\"", input.first != "\"" {
             text = String(text.dropFirst().dropLast())
         }
-        guard !text.isEmpty else { return nil }
+        guard !text.isEmpty else { return .rejected("empty answer") }
 
         // Assistant-style openers that never start a cleaned dictation.
         let lower = text.lowercased()
@@ -362,33 +541,50 @@ enum CleanupGuard {
                          "i am sorry", "i can't", "i cannot", "as an ai", "transcript:", "output:"]
         let inputLower = input.lowercased()
         for p in preambles where lower.hasPrefix(p) && !inputLower.hasPrefix(p) {
-            return nil
+            return .rejected("starts like an assistant (\"\(p)\")")
         }
 
         // A question stays a question. An answer usually drops the question mark.
-        if input.contains("?"), !text.contains("?") { return nil }
+        if input.contains("?"), !text.contains("?") { return .rejected("question mark lost") }
 
         // Cleanup removes words; it never doubles the text or throws most of it away.
         let inWords = words(input), outWords = words(text)
-        guard !outWords.isEmpty else { return nil }
-        if Double(outWords.count) > Double(inWords.count) * 1.25 + 4 { return nil }
-        if Double(outWords.count) < Double(inWords.count) * 0.4 { return nil }
+        guard !outWords.isEmpty else { return .rejected("no words") }
+        if Double(outWords.count) > Double(inWords.count) * 1.25 + 4 {
+            return .rejected("too long (\(outWords.count) words for \(inWords.count))")
+        }
+        if Double(outWords.count) < Double(inWords.count) * 0.4 {
+            return .rejected("too short (\(outWords.count) words for \(inWords.count))")
+        }
 
         // Cleanup drops fillers and the words a correction replaces, never whole sentences.
         // A long dictation can keep 40% of its words and still lose its greeting and two
         // sentences, so also count the longer words (4+ letters) that are gone. Fillers,
         // small words and number words ("twenty three" becomes "23") do not count.
         let longWords = Set(inWords.filter { $0.count >= 4 && !ignoredWords.contains($0) })
-        let dropped = longWords.subtracting(outWords).count
-        if dropped > max(4, longWords.count * 3 / 10) { return nil }
+        let dropped = longWords.subtracting(outWords)
+        if dropped.count > max(4, longWords.count * 3 / 10) {
+            return .rejected("lost words: \(dropped.sorted().prefix(6).joined(separator: ", "))")
+        }
+
+        // A small model sometimes leaves out a whole phrase ("so we can walk everywhere") and
+        // keeps the rest, which the check above lets through. Words dropped right before a
+        // correction ("on Monday, no, sorry, on Wednesday") are fine; two others are not.
+        let unexplained = droppedWithoutCorrection(dropped, in: inWords)
+        if unexplained.count >= 2 {
+            return .rejected("left out: \(unexplained.prefix(6).joined(separator: ", "))")
+        }
 
         // Almost every output word must come from the input. An answer ("Paris") or a
-        // poem brings new words. Allow 1 in 10 for fixes like "gonna" -> "going to".
+        // poem brings new words. Small words (`freeWords`) do not count, and 1 in 10 others
+        // may be new, for fixes of words Whisper got slightly wrong.
         let known = Set(inWords)
-        let newWords = outWords.filter { !known.contains($0) }.count
-        if newWords > outWords.count / 10 { return nil }
+        let newWords = outWords.filter { !known.contains($0) && !freeWords.contains($0) }
+        if newWords.count > outWords.count / 10 {
+            return .rejected("new words: \(newWords.prefix(6).joined(separator: ", "))")
+        }
 
-        return text
+        return .accepted(text)
     }
 
     /// Words cleanup may remove or turn into digits: fillers, small words, spoken numbers.
@@ -401,6 +597,31 @@ enum CleanupGuard {
         "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
         "hundred", "thousand", "million", "billion", "percent", "dollars", "euros",
         "first", "second", "third", "fourth", "fifth", "point",
+        "sorry", "thanks", "gonna", "wanna", "gotta", "kinda", "sorta", "alright",
+    ]
+
+    /// Words that are only correction markers: "no, wait", "sorry", "actually", "I mean".
+    private static let correctionMarkers: Set<String> = [
+        "no", "nope", "wait", "sorry", "actually", "mean", "scratch", "rather", "correction", "oops",
+    ]
+
+    /// The `dropped` words that are not followed, within 6 words, by a correction marker,
+    /// in the order they were said.
+    private static func droppedWithoutCorrection(_ dropped: Set<String>, in inWords: [String]) -> [String] {
+        var result: [String] = []
+        for (index, word) in inWords.enumerated() where dropped.contains(word) && !result.contains(word) {
+            let after = inWords[(index + 1)..<min(inWords.count, index + 7)]
+            if !after.contains(where: correctionMarkers.contains) { result.append(word) }
+        }
+        return result
+    }
+
+    /// Small words a cleanup may add without changing what was said: "thanks" -> "thank you",
+    /// "gonna" -> "going to", "wanna" -> "want to", a missing "the" or "is". An answer or a
+    /// poem still brings new content words, which are counted.
+    private static let freeWords: Set<String> = [
+        "a", "an", "the", "to", "of", "and", "is", "are", "am", "be", "it", "you", "i", "we",
+        "going", "want", "got", "thank", "have", "has", "will", "do",
     ]
 
     /// Lowercased words without numbers, so "three" -> "3" and list numbering do not count.
