@@ -82,6 +82,7 @@ Set the team in `Local.xcconfig`, not in Xcode's Signing tab: `xcodegen` overwri
 
 The first build takes a few minutes while Xcode compiles WhisperKit and MLX.
 **Cmd+U** runs the unit tests (`VerblyTests/`). GitHub runs them too, with a full build, on every pull request.
+`scripts/eval-cleanup.sh` runs the AI cleanup test set with the real model on your Mac (see [TESTING.md](TESTING.md)).
 Xcode asks you to **Trust & Enable** the `MLXHuggingFace` macros once. Click it, then build again.
 
 ## First launch
@@ -184,7 +185,7 @@ so for daily use copy `Verbly.app` to `/Applications` (Product > Show Build Fold
 | A sound plays when you use Right Command in shortcuts | Same as Right Option: the edit key starts listening before Verbly can tell it is a shortcut. Pick another edit key, or turn off Play sounds. |
 | Output says "Thank you." on silence | Raise the silence threshold in `Transcriber.swift` (`0.003` to `0.006`). |
 | AI cleanup changed nothing | It only runs on 3 words or more, and it keeps your text whenever its result does not look like a cleaned copy (for example if it tried to answer a question). That is on purpose. |
-| AI cleanup is slow | Pick the Fast model. Verbly waits at most 5 seconds and then pastes the text without AI cleanup. |
+| AI cleanup is slow | Pick the Fast model. Verbly cleans long dictations in pieces of a few sentences, gives each piece about 5 to 10 seconds, and pastes any piece that takes longer without AI cleanup. |
 | Build error about Metal or `metal` not found | Install the Metal Toolchain: `xcodebuild -downloadComponent MetalToolchain`. |
 | Disk is full after building and trying models | Settings > Storage > **Delete Unused Models**, or `scripts/cleanup.sh` (see [Free disk space](#free-disk-space)). |
 | Build error "Macro ... must be enabled" | Click Trust & Enable on the macro prompt in Xcode's issue list, then build again. |
@@ -250,6 +251,7 @@ which OpenAI did not train for translation, so it would return the original lang
 | `StreamingTranscription.swift`, `StreamingChunker.swift` | Optional streaming: cuts the recording at pauses, transcribes each phrase while you talk and shows the words in the pill |
 | `Cleaner.swift` | Removes tags like `[BLANK_AUDIO]` and filler words, fixes spacing and capitalization |
 | `VoiceCommands.swift` | Spoken commands: line breaks, punctuation, "scratch that", "press enter" (and "Karma." heard for "comma") |
+| `CleanupChunker.swift` | Cuts a long dictation into pieces of a few sentences for AI cleanup, so the small model cleans every part of it |
 | `LLMCleaner.swift` | AI cleanup with a small MLX model, plus `CleanupGuard`, which drops any result that is not a cleaned copy of what you said. Also runs voice edits and translations (including TranslateGemma) |
 | `VoiceEdit.swift` | The voice edit prompt and examples, plus `EditGuard`, which strips what small models add around an edit ("Here is the shorter version:") |
 | `Translation.swift` | Translate mode: the languages, when to translate, and the check on what the model returns |

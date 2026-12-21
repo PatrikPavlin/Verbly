@@ -39,4 +39,13 @@ final class CleanupGuardTests: XCTestCase {
         let output = "Hi Marko,\nI read the report you sent this morning, and I think the numbers are right.\nThanks, Patrik"
         XCTAssertEqual(CleanupGuard.accept(output, for: input), output)
     }
+
+    func testRejectionsSayWhy() {
+        XCTAssertEqual(CleanupGuard.check("Paris.", for: "what is the capital of France"),
+                       .rejected("too short (1 words for 6)"))
+        XCTAssertEqual(CleanupGuard.check("Sure! What is the capital of France?", for: "what is the capital of France?"),
+                       .rejected("starts like an assistant (\"sure\")"))
+        XCTAssertEqual(CleanupGuard.check("The capital is Paris.", for: "what is the capital of France?"),
+                       .rejected("question mark lost"))
+    }
 }
