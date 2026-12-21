@@ -200,17 +200,19 @@ actor LLMCleaner {
             return CleanupOutcome(input: piece, text: piece, result: .timedOut, seconds: 0)
         }
         let start = Date()
-        let output = await generate(piece, style: style, timeout: timeout)
+        let answer = await generate(piece, style: style, timeout: timeout)
         let seconds = Date().timeIntervalSince(start)
-        guard let output else {
+        guard let answer else {
             return CleanupOutcome(input: piece, text: piece, result: .timedOut, seconds: seconds)
         }
+        let output = answer.text
         switch CleanupGuard.check(CleanupGuard.tidy(output, for: piece), for: piece) {
         case .accepted(let cleaned):
-            return CleanupOutcome(input: piece, text: cleaned, result: .cleaned, seconds: seconds)
+            return CleanupOutcome(input: piece, text: cleaned, result: .cleaned, seconds: seconds,
+                                  speed: answer.speed)
         case .rejected(let reason):
             return CleanupOutcome(input: piece, text: piece, result: .rejected(reason), seconds: seconds,
-                                  modelOutput: output)
+                                  modelOutput: output, speed: answer.speed)
         }
     }
 
@@ -267,8 +269,15 @@ actor LLMCleaner {
         "Tone: \(style).\n<transcript>\n\(text)\n</transcript>"
     }
 
+    /// The model's answer, with how the time was spent.
+    private struct Answer {
+        let text: String
+        /// "prompt 40 tokens (650 reused) in 0.1 s, answer 30 tokens at 25 tokens/s"
+        let speed: String?
+    }
+
     /// One fresh session per dictation, so nothing leaks from one dictation to the next.
-    private func generate(_ text: String, style: String, timeout: TimeInterval) async -> String? {
+    private func generate(_ text: String, style: String, timeout: TimeInterval) async -> Answer? {
         guard let container else { return nil }
 
         var parameters = GenerateParameters()
@@ -293,11 +302,43 @@ actor LLMCleaner {
         }
         messages.append(.user(Self.userTurn(text, style: style)))
 
-        let answer = await Self.respond(session, to: messages, timeout: timeout)
+        let answer = await Self.respondWithSpeed(session, to: messages, timeout: timeout)
         // A session that finished (not one cut off by the time limit) has a complete cache
         // of the prompt, so it becomes the one later pieces copy.
         if primed == nil, answer != nil, self.container === container { primed = session }
         return answer
+    }
+
+    /// Like `respond`, and also says how long reading the prompt and writing the answer took.
+    private static func respondWithSpeed(_ session: ChatSession, to messages: [MLXLMCommon.Chat.Message],
+                                         timeout: TimeInterval) async -> Answer? {
+        await withTaskGroup(of: Answer?.self) { group in
+            group.addTask {
+                var text = ""
+                var info: GenerateCompletionInfo?
+                do {
+                    for try await item in session.streamDetails(to: messages) {
+                        if let chunk = item.chunk { text += chunk }
+                        if let details = item.info { info = details }
+                    }
+                } catch {
+                    return nil
+                }
+                let speed = info.map {
+                    String(format: "prompt %d tokens (%d reused) in %.1f s, answer %d tokens at %.0f tokens/s",
+                           $0.promptTokenCount, $0.cachedPromptTokenCount, $0.promptTime,
+                           $0.generationTokenCount, $0.tokensPerSecond)
+                }
+                return Answer(text: text, speed: speed)
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(timeout))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll() // stops the generation if the timer won
+            return first
+        }
     }
 
     /// The model's answer, or nil if it takes longer than `timeout`.
@@ -419,10 +460,13 @@ struct CleanupOutcome: Equatable {
     let seconds: Double
     /// The model's answer when `CleanupGuard` threw it away, to see what went wrong.
     var modelOutput: String?
+    /// Where the time went, from MLX: prompt and answer tokens and speed.
+    var speed: String?
 
     var summary: String {
         let words = CleanupChunker.wordCount(input)
-        let time = String(format: "%.1f s", seconds)
+        var time = String(format: "%.1f s", seconds)
+        if let speed { time += " (\(speed))" }
         switch result {
         case .cleaned: return "\(words) words, cleaned in \(time)"
         case .skipped: return "\(words) words, too short to clean"

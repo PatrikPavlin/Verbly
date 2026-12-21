@@ -49,6 +49,10 @@ final class CleanupEvalTests: XCTestCase {
                 for problem in problems { details += "- \(problem)\n" }
                 details += "\nSpoken:\n\n" + Self.quote(test.spoken)
                 details += "\nTyped:\n\n" + Self.quote(result.text)
+                details += "\nPieces:\n\n"
+                for (index, piece) in result.pieces.enumerated() {
+                    details += "\(index + 1). \(piece.summary)\n"
+                }
                 for (index, piece) in result.pieces.enumerated() {
                     if case .rejected = piece.result, let output = piece.modelOutput {
                         details += "\nModel's thrown-away answer for piece \(index + 1):\n\n" + Self.quote(output)
