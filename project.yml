@@ -15,6 +15,9 @@ packages:
   mlx-swift-lm:
     url: https://github.com/ml-explore/mlx-swift-lm
     minorVersion: 3.33.0   # up to next minor, as its README recommends
+  mlx-swift:               # MLX itself (mlx-swift-lm uses it), for Memory.cacheLimit
+    url: https://github.com/ml-explore/mlx-swift
+    minorVersion: 0.33.0   # the same range mlx-swift-lm asks for
   swift-huggingface:       # downloads the model from Hugging Face
     url: https://github.com/huggingface/swift-huggingface
     from: 1.0.0
@@ -43,6 +46,8 @@ targets:
         product: MLXLMCommon
       - package: mlx-swift-lm
         product: MLXHuggingFace
+      - package: mlx-swift
+        product: MLX
       - package: swift-huggingface
         product: HuggingFace
       - package: swift-transformers

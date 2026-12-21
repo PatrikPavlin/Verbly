@@ -1,5 +1,6 @@
 import Foundation
 import HuggingFace
+import enum MLX.Memory
 import MLXHuggingFace
 import MLXLLM
 import MLXLMCommon
@@ -79,9 +80,16 @@ actor LLMCleaner {
     /// switching models quickly never leaves the wrong one loaded.
     private var request = UUID()
 
+    /// MLX keeps memory it no longer needs in a cache for the next generation. By default
+    /// that cache may grow to most of the Mac's memory, and with Whisper, the cleanup model
+    /// and TranslateGemma loaded at once, that made a Mac swap and lag. 256 MB is plenty for
+    /// the short texts Verbly generates. (Set for the whole app: both models share MLX.)
+    static let cacheLimit = 256 * 1024 * 1024
+
     /// Downloads (first time only) and loads the model. Loading another model replaces the old one.
     func load(_ model: CleanupModel, onProgress: @escaping @Sendable (CleanupStatus) -> Void) async throws {
         if loadedID == model.id, container != nil { return }
+        if Memory.cacheLimit > Self.cacheLimit { Memory.cacheLimit = Self.cacheLimit }
         let thisRequest = UUID()
         request = thisRequest
         container = nil
@@ -130,6 +138,7 @@ actor LLMCleaner {
         container = nil
         loadedID = nil
         loadedTranslator = false
+        Memory.clearCache() // give the freed model's memory back now
     }
 
     var isLoaded: Bool { container != nil }
