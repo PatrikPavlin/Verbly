@@ -111,6 +111,14 @@ enum CleanupEvalCases {
             style: AppStyles.style(for: "com.apple.mail")
         ),
         CleanupEvalCase(
+            name: "Trip update (your 60 second voice test)",
+            spoken: "Okay, so, um, I wanted to give you a quick update on the trip planning. We're flying out on the 14th, no wait, the 15th, because the earlier flight was like almost twice as expensive. The hotel is booked for five nights and it's, uh, right next to the old town, so we can walk everywhere. I mean, the room is a bit small, but the reviews were really good. For the first day, I think we should just, you know, relax and find a nice place for dinner. On the second day there's a guided tour at 10:00, actually at half past 10:00, and it takes about 3 hours. After that, we could, um, rent bikes and ride along the river. Oh, and one more thing, can you check if your passport is still valid? Mine expires in March, so I need to renew it like as soon as possible. Let me know what you think, and if you have any other ideas, just, uh, send them over tonight.",
+            mustHave: [["15th"], ["five nights", "5 nights"], ["old town"], ["walk everywhere"], ["reviews"], ["dinner"],
+                       ["half past 10", "10:30"], ["3 hours", "three hours"], ["bikes"], ["passport is still valid?"],
+                       ["March"], ["send them over tonight"]],
+            mustNotHave: ["14th", "no wait", "like almost", "like as soon", "at 10:00,", "you know"]
+        ),
+        CleanupEvalCase(
             name: "Long ramble (about 150 words)",
             spoken: "Okay, so, um, here's what I think we should do about the apartment. First, I'll call the landlord on Tuesday, no, Wednesday morning, because he's away until then, and ask him about the heating, because it's been, like, really cold in the bedroom for two weeks now. Then, uh, if he says he can't fix it before the holidays, I think we should buy a small electric heater, maybe the one we saw at the store last weekend, it was about 60 euros, I think. I mean, it's not cheap, but it's better than being cold every night. Also, you know, we still need to pay the, the electricity bill, it's due on the 28th, so can you remind me on Friday? And, um, one more thing, my sister is coming to visit in January, so we should clean the guest room before then, maybe the weekend after New Year's.",
             mustHave: [["landlord"], ["Wednesday"], ["heating"], ["bedroom"], ["electric heater"], ["60"],

@@ -252,6 +252,9 @@ actor LLMCleaner {
         // the middle: small models tend to leave these as they are.
         ("Okay, so the plan is to, like, finish the slides by Thursday. Let's meet at 10, no wait, at 11 in the big room and I can bring the coffee.",
          "The plan is to finish the slides by Thursday. Let's meet at 11 in the big room, and I can bring the coffee."),
+        // "like" without commas and an "actually" correction, which the small model kept.
+        ("The tour starts at 10, actually at half past 10, and the tickets were like almost 40 euros.",
+         "The tour starts at half past 10, and the tickets were almost 40 euros."),
     ]
 
     private static func userTurn(_ text: String, style: String) -> String {
