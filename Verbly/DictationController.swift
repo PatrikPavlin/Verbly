@@ -17,6 +17,7 @@ enum SettingsKey {
     static let dictionaryHints = "dictionaryHints" // on by default
     static let voiceEdit = "voiceEdit"         // on by default
     static let voiceEditKey = "voiceEditKey"   // PushToTalkKey id; missing = Right Command
+    static let streaming = "streamingTranscription" // off by default
 }
 
 /// The state machine that wires everything together:
@@ -79,11 +80,15 @@ final class DictationController: ObservableObject {
     /// Live mic loudness for the waveform. A separate object, so 20 level updates per
     /// second redraw only the pill and not the whole menu bar menu.
     let levels = AudioLevels()
+    /// The words heard so far while streaming transcription is on, for the pill.
+    let liveText = LiveText()
 
     private let hotkey = HotkeyMonitor()
     private let recorder = AudioRecorder()
     private let transcriber = Transcriber()
     private let cleaner = LLMCleaner()
+    /// Transcribes while you talk, when streaming is on. One per dictation.
+    private var streaming: StreamingSession?
     private var cleanupLoad: Task<Void, Never>?
     /// The app you were in when you pressed the key, for its cleanup tone.
     private var targetBundleID = ""
@@ -155,6 +160,15 @@ final class DictationController: ObservableObject {
     }
     private var voiceCommandsEnabled: Bool { UserDefaults.standard.bool(forKey: SettingsKey.voiceCommands) }
     private var dictionaryHintsEnabled: Bool { UserDefaults.standard.bool(forKey: SettingsKey.dictionaryHints) }
+    /// Off by default: a missing key reads as false.
+    private var streamingEnabled: Bool { UserDefaults.standard.bool(forKey: SettingsKey.streaming) }
+
+    /// Words Whisper should spell right in a dictation: the dictionary words, plus
+    /// "comma" so Whisper does not hear it as "Karma."
+    private var dictationHints: [String] {
+        (dictionaryHintsEnabled ? dictionary.hintWords : [])
+            + (voiceCommandsEnabled ? VoiceCommands.whisperHints : [])
+    }
 
     var menuIcon: String {
         switch state {
@@ -533,13 +547,35 @@ final class DictationController: ObservableObject {
         lastError = nil
         recordingStart = Date()
         state = .recording
+        startStreaming()
         pill.show(controller: self)
+    }
+
+    /// Streaming transcription, if it is on. Dictation only: a voice edit instruction is short.
+    private func startStreaming() {
+        streaming?.cancel()
+        streaming = nil
+        liveText.reset()
+        guard streamingEnabled, !isEditing else { return }
+        let session = StreamingSession(transcriber: transcriber,
+                                       hints: dictationHints,
+                                       live: liveText,
+                                       skip: playedStartSound ? Self.startSoundSamples : 0,
+                                       samplesFrom: { [recorder] start in recorder.samples(from: start) })
+        streaming = session
+        session.start()
+    }
+
+    private func stopStreaming() {
+        streaming?.cancel()
+        streaming = nil
     }
 
     /// Stops the recorder without a sound: an accidental tap.
     private func discardRecording() {
         guard state == .recording else { return }
         _ = recorder.stop()
+        stopStreaming()
         endHandsFree()
         endEdit()
         state = .idle
@@ -555,21 +591,23 @@ final class DictationController: ObservableObject {
 
     private func finishRecording() {
         guard state == .recording else { return }
-        var samples = recorder.stop()
+        let recorded = recorder.stop()
+        var samples = recorded
         endHandsFree()
+        let session = streaming
+        streaming = nil
 
         if playsSounds { DictationSound.stop(stopSound).play() }
         if playedStartSound {
             samples = Array(samples.dropFirst(Self.startSoundSamples))
         }
         if isEditing {
+            session?.cancel()
             finishEdit(samples)
             return
         }
         let useVoiceCommands = voiceCommandsEnabled
-        // Dictionary words, plus "comma" so Whisper does not hear it as "Karma."
-        let hints = (dictionaryHintsEnabled ? dictionary.hintWords : [])
-            + (useVoiceCommands ? VoiceCommands.whisperHints : [])
+        let hints = dictationHints
         let useAI = aiCleanupEnabled && cleanupStatus == .ready
         let style = appStylesEnabled ? AppStyles.style(for: targetBundleID) : AppStyles.neutral
 
@@ -577,7 +615,14 @@ final class DictationController: ObservableObject {
         state = .transcribing
         Task {
             do {
-                let raw = try await transcriber.transcribe(samples, hints: hints)
+                // Streaming already has most of the text; it gets the whole recording and
+                // skips the start sound itself.
+                let raw: String
+                if let session {
+                    raw = try await session.finish(recorded)
+                } else {
+                    raw = try await transcriber.transcribe(samples, hints: hints)
+                }
                 // Order matters: the cleaner squashes line breaks, so voice commands come after
                 // it. The AI sees the line breaks and keeps them. The dictionary comes last so
                 // its spelling wins ("iPhone", not "IPhone").
@@ -614,6 +659,7 @@ final class DictationController: ObservableObject {
     private func cancelRecording(quietly: Bool) {
         guard state == .recording else { return }
         _ = recorder.stop()
+        stopStreaming()
         endHandsFree()
         endEdit()
         state = .idle

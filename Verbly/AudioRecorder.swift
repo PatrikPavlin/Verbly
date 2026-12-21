@@ -96,6 +96,14 @@ final class AudioRecorder {
         return samples
     }
 
+    /// A copy of what was recorded so far, from sample `start` on, while still recording.
+    /// For streaming transcription. Empty if `start` is past the end.
+    func samples(from start: Int) -> [Float] {
+        lock.lock(); defer { lock.unlock() }
+        guard start < samples.count else { return [] }
+        return Array(samples[max(0, start)...])
+    }
+
     private func process(_ buffer: AVAudioPCMBuffer, with converter: AVAudioConverter) {
         let ratio = target.sampleRate / buffer.format.sampleRate
         let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 512

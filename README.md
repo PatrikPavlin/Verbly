@@ -9,7 +9,7 @@ tidies up what you said: no "um", no false starts, proper punctuation.
 There is no cloud, no account and no subscription.
 
 > Status: MVP (hotkey, recording, on-device Whisper, AI cleanup, hands-free mode, per-app tone, paste, menu bar,
-> floating pill, settings, custom dictionary, sounds, cancel, voice commands, dictation history, voice edit).
+> floating pill, settings, custom dictionary, sounds, cancel, voice commands, dictation history, voice edit, optional streaming transcription).
 
 ## Install
 
@@ -133,6 +133,7 @@ Open the menu bar icon > **Settings...**
 | Microphone | System default (default, follows System Settings > Sound > Input) or a specific mic. If the chosen mic is unplugged, Verbly uses the default input until it is back. |
 | Push-to-talk key | Right Option (default), Right Command, Right Control or Fn. Takes effect right away. |
 | Speech model | Base (default, fast), Small, Large v3 (most accurate, recommended) or Large v3 Turbo (fastest large model, 16 GB+ memory). A new model is downloaded the first time you pick it; the old one keeps working until it is ready. |
+| Streaming transcription | Off by default. Shows the words in the pill while you speak and pastes almost right away when you let go: Verbly transcribes each phrase at the next pause, so only the last few seconds are left when you release the key. Voice commands, AI cleanup and the dictionary still run on the whole text at the end. Uses more battery while you dictate. Not used for voice edit. |
 | Play sounds | A sound when recording starts and stops, another one when you cancel. On by default. |
 | Start sound | The sound when you press the key: Soft (default), Rise, Bubble, Click, Tink (the old one) or None. You hear each one as you pick it. |
 | Stop sound | The sound when the recording ends: Pop (default), Soft, Fall, Bubble, Click or None. They mirror the start sounds. |
@@ -214,7 +215,8 @@ Everything it deletes comes back when needed. In the app, Settings > Storage > *
 Hold key ──► Record mic ──► Release key ──► Whisper (on-device) ──► Cleanup ──► Voice commands ──► AI cleanup ──► Dictionary ──► Paste into focused app
  (hotkey)   (AVAudioEngine)                  (WhisperKit)          (rules)     ("new line", ",")  (MLX model)    (your words)   (clipboard + Cmd+V)
                  │
-                 └──► waveform in a floating pill
+                 ├──► waveform in a floating pill
+                 └──► with streaming on: Whisper on each phrase at a pause, words shown live in the pill
 
 Voice edit:
 Select text ──► Hold edit key ──► Read selection ──► Release ──► Whisper ──► MLX model rewrites ──► Paste over the selection
@@ -231,6 +233,7 @@ Select text ──► Hold edit key ──► Read selection ──► Release �
 | `AudioRecorder.swift` | Microphone to 16 kHz mono Float32 (`AVAudioEngine`, `AVAudioConverter`), on the mic chosen in Settings |
 | `Microphones.swift` | Lists the Mac's microphones with Core Audio and follows plugging in and out |
 | `Transcriber.swift` | Audio to text with WhisperKit, with your dictionary words as a prompt |
+| `StreamingTranscription.swift`, `StreamingChunker.swift` | Optional streaming: cuts the recording at pauses, transcribes each phrase while you talk and shows the words in the pill |
 | `Cleaner.swift` | Removes tags like `[BLANK_AUDIO]` and filler words, fixes spacing and capitalization |
 | `VoiceCommands.swift` | Spoken commands: line breaks, punctuation, "scratch that", "press enter" (and "Karma." heard for "comma") |
 | `LLMCleaner.swift` | AI cleanup with a small MLX model, plus `CleanupGuard`, which drops any result that is not a cleaned copy of what you said. Also runs voice edits |

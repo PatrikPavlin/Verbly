@@ -3,9 +3,11 @@ import SwiftUI
 /// The floating pill. Small and dark, like a Dynamic Island at the bottom of the screen:
 /// a live waveform while recording (with a lock in hands-free mode), then soft pulsing
 /// dots while Verbly transcribes and polishes the text. A pencil marks a voice edit.
+/// With streaming transcription on, the words heard so far run beside the waveform.
 struct PillView: View {
     @ObservedObject var controller: DictationController
     @ObservedObject var levels: AudioLevels
+    @ObservedObject var live: LiveText
     @ObservedObject var presence: PillPresence
 
     var body: some View {
@@ -63,7 +65,12 @@ struct PillView: View {
                         .transition(.scale.combined(with: .opacity))
                 }
                 WaveformView(levels: levels.values)
+                if !live.text.isEmpty {
+                    LiveTextView(text: live.text)
+                        .transition(.opacity)
+                }
             }
+            .animation(.easeOut(duration: 0.2), value: live.text.isEmpty)
             .transition(.opacity)
         case .transcribing:
             PulsingDots()
@@ -89,6 +96,24 @@ struct PillView: View {
         case .none:
             Color.clear.frame(width: 60, height: 1)
         }
+    }
+}
+
+/// The words heard so far, on one line. When the line is full, the newest words stay
+/// visible and the oldest slide out on the left.
+struct LiveTextView: View {
+    let text: String
+
+    /// The pill grows with the text up to this width, so it never covers half the screen.
+    static let maxWidth: CGFloat = 280
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(.white.opacity(0.9))
+            .lineLimit(1)
+            .truncationMode(.head)
+            .frame(maxWidth: Self.maxWidth, alignment: .trailing)
     }
 }
 
