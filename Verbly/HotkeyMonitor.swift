@@ -31,11 +31,19 @@ struct PushToTalkKey: Equatable {
         if let saved = with(id: savedID), saved != dictationKey { return saved }
         return dictationKey == .rightCommand ? .rightOption : .rightCommand
     }
+
+    /// The translate key: the saved choice, unless another role has it (then the first free
+    /// key). Right Control by default.
+    static func translateKey(savedID: String?, taken: [PushToTalkKey]) -> PushToTalkKey {
+        if let saved = with(id: savedID), !taken.contains(saved) { return saved }
+        let order: [PushToTalkKey] = [.rightControl, .rightCommand, .rightOption, .fn]
+        return order.first { !taken.contains($0) } ?? .rightControl
+    }
 }
 
-/// Which of the two keys was pressed: the push-to-talk key or the voice edit key.
-enum HotkeyRole {
-    case dictate, edit
+/// Which key was pressed: the push-to-talk key, the voice edit key or the translate key.
+enum HotkeyRole: CaseIterable {
+    case dictate, edit, translate
 }
 
 /// Marks the key presses Verbly posts itself (Cmd+C, Cmd+V, Return), so the key tap
@@ -48,8 +56,8 @@ enum SyntheticEvent {
     }
 }
 
-/// Watches the push-to-talk key (and the voice edit key, if on) system-wide and reports
-/// press and release. Only one of them counts at a time: the first one pressed.
+/// Watches the push-to-talk key (and the voice edit and translate keys, if on) system-wide
+/// and reports press and release. Only one of them counts at a time: the first one pressed.
 ///
 /// Modifier keys (Option, Fn, Control) do not produce normal key-down events. They
 /// produce `flagsChanged` events, so we listen for those with a `CGEventTap`.
@@ -80,6 +88,14 @@ final class HotkeyMonitor {
 
     /// The voice edit key, or nil when voice edit is off. Never the same as `key`.
     var editKey: PushToTalkKey? {
+        didSet {
+            held = nil
+            updateKeyTap()
+        }
+    }
+
+    /// The translate key, or nil when translate mode is off. Never the same as the others.
+    var translateKey: PushToTalkKey? {
         didSet {
             held = nil
             updateKeyTap()
@@ -214,6 +230,8 @@ final class HotkeyMonitor {
             pressed = (key, .dictate)
         } else if let editKey, code == editKey.keyCode {
             pressed = (editKey, .edit)
+        } else if let translateKey, code == translateKey.keyCode {
+            pressed = (translateKey, .translate)
         } else {
             return
         }

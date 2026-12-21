@@ -2,7 +2,8 @@ import SwiftUI
 
 /// The floating pill. Small dark glass, like a Dynamic Island at the bottom of the screen:
 /// a live waveform while recording (with a lock in hands-free mode), then soft pulsing
-/// dots while Verbly transcribes and polishes the text. A pencil marks a voice edit.
+/// dots while Verbly transcribes and polishes the text. A pencil marks a voice edit, a
+/// globe a translation.
 /// With streaming transcription on, the words heard so far run beside the waveform.
 struct PillView: View {
     @ObservedObject var controller: DictationController
@@ -28,16 +29,17 @@ struct PillView: View {
 
     /// What the pill shows. Changes are animated.
     private enum Phase: Equatable {
-        case listening(locked: Bool, editing: Bool), transcribing, polishing(editing: Bool)
+        /// `symbol`: the mode's symbol (pencil, globe), nil for dictation.
+        case listening(locked: Bool, symbol: String?), transcribing, polishing(symbol: String)
         case notice(String), none
     }
 
     private var phase: Phase {
         switch controller.state {
         case .recording:
-            return .listening(locked: controller.recordingMode == .locked, editing: controller.isEditing)
+            return .listening(locked: controller.recordingMode == .locked, symbol: controller.modeSymbol)
         case .transcribing:
-            return controller.isPolishing ? .polishing(editing: controller.isEditing) : .transcribing
+            return controller.isPolishing ? .polishing(symbol: controller.modeSymbol ?? "sparkles") : .transcribing
         default:
             if let notice = controller.pillNotice { return .notice(notice) }
             return .none
@@ -47,10 +49,10 @@ struct PillView: View {
     @ViewBuilder
     private var content: some View {
         switch phase {
-        case .listening(let locked, let editing):
+        case .listening(let locked, let symbol):
             HStack(spacing: 8) {
-                if editing {
-                    Image(systemName: "pencil")
+                if let symbol {
+                    Image(systemName: symbol)
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.85))
                         .transition(.scale.combined(with: .opacity))
@@ -73,9 +75,9 @@ struct PillView: View {
             PulsingDots()
                 .frame(width: 60)
                 .transition(.opacity)
-        case .polishing(let editing):
+        case .polishing(let symbol):
             HStack(spacing: 6) {
-                Image(systemName: editing ? "pencil" : "sparkles")
+                Image(systemName: symbol)
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.9))
                     .symbolEffect(.pulse)

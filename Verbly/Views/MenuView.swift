@@ -111,16 +111,28 @@ struct MenuView: View {
                 HintRow(symbol: "pencil", before: "Select text, hold", key: controller.voiceEditKey.name,
                         after: "to edit")
             }
+            if controller.translateEnabled {
+                HintRow(symbol: "globe", before: "Hold", key: controller.translateKey.name,
+                        after: translateHint)
+            }
         }
     }
 
+    /// "to type in Spanish", or "to dictate in any language" with "Type in: Same language".
+    private var translateHint: String {
+        guard let target = Translation.language(code: controller.translateTarget) else {
+            return "to dictate in any language"
+        }
+        return "to type in \(target.name)"
+    }
+
     private var recordingCard: some View {
-        let key = controller.isEditing ? controller.voiceEditKey : controller.pushToTalkKey
+        let key = controller.activeKey
         let locked = controller.recordingMode == .locked
         return VStack(spacing: 8) {
             HStack(spacing: 8) {
-                if controller.isEditing {
-                    Image(systemName: "pencil").font(.system(size: 11, weight: .semibold))
+                if let symbol = controller.modeSymbol {
+                    Image(systemName: symbol).font(.system(size: 11, weight: .semibold))
                 }
                 if locked {
                     Image(systemName: "lock.fill").font(.system(size: 10, weight: .semibold))

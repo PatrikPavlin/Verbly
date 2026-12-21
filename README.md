@@ -9,7 +9,7 @@ tidies up what you said: no "um", no false starts, proper punctuation.
 There is no cloud, no account and no subscription.
 
 > Status: MVP (hotkey, recording, on-device Whisper, AI cleanup, hands-free mode, per-app tone, paste, menu bar,
-> floating pill, settings, custom dictionary, sounds, cancel, voice commands, dictation history, voice edit, optional streaming transcription).
+> floating pill, settings, custom dictionary, sounds, cancel, voice commands, dictation history, voice edit, optional streaming transcription, optional translate mode).
 
 ## Install
 
@@ -111,6 +111,7 @@ Xcode asks you to **Trust & Enable** the `MLXHuggingFace` macros once. Click it,
 | Take back what you just said | Say **"scratch that"**: the sentence before it is deleted. "Meet at 5. Scratch that. Meet at 6." types "Meet at 6." |
 | Send a chat message | End with **"press enter"** (or "press return"): Verbly pastes the text, then presses Return. Saying only "press enter" just presses Return. |
 | Edit text by voice | **Select text** in any app, hold the **edit key** (Right Command by default) and say what to change: "make it shorter", "more formal", "fix the grammar", "turn this into bullet points", "translate to Spanish". Release, and the AI model rewrites the selection in place. A pencil shows in the pill. Cmd+Z in the app brings the old text back. Say the instruction in English; the text itself can be in any language the model knows. |
+| Speak one language, type another | Turn on Settings > **Translate** first (off by default). Hold the **translate key** (Right Control by default) and speak in any language Whisper knows; Verbly types it in the language you picked, for example Slovene in, English or Spanish out. A globe shows in the pill. Needs a Large v3 speech model unless you speak English. Your push-to-talk key keeps dictating exactly as before. |
 | Get back lost text | Menu bar icon > **Recent**, click one to copy it, then paste with Cmd+V. It keeps the last 20, in memory only, so they are gone when Verbly quits. |
 | Use a shortcut with the same key | Just use it. Pressing another key while holding the push-to-talk key (Option+arrow, Option+e for accents) cancels the dictation quietly. |
 
@@ -143,6 +144,7 @@ Open the menu bar icon > **Settings...**
 | AI model | Fast (Gemma 3 1B, about 0.7 GB, default) or Better (Llama 3.2 3B, about 1.8 GB, 16 GB of memory recommended). |
 | Voice edit | Select text, hold the edit key and say how to change it. On by default. Uses the AI model above, so that model stays loaded while voice edit is on, even with AI cleanup off. |
 | Edit key | Right Command (default), Right Option, Right Control or Fn. Picking the push-to-talk key swaps the two keys. |
+| Translate (Settings sidebar) | Off by default. **Translate key**: Right Control (default), or any key another feature does not use (picking one swaps the two). **Type in**: English (default), about 30 other languages, or "Same language" to dictate in the language you speak without translating. **I speak**: Auto-detect (default) or your language, which helps with short phrases and close languages such as Slovene and Croatian. **Translation model**: TranslateGemma 4B (default, made for translation, about 2.2 GB, loaded only while translate is on) or the AI cleanup model (no extra download, less accurate). Voice commands and AI cleanup are skipped in translate mode; the dictionary still applies. |
 | Match the app's style | Casual tone in Messages, Slack and WhatsApp, polite in Mail, exact code names in Xcode and terminals. The list is in `AppStyles.swift`. |
 | Storage | Lists the speech and AI models you downloaded but no longer use, with their size. **Delete Unused Models** removes them; the models picked above always stay. A deleted model downloads again if you pick it later. |
 | Updates | Check for updates automatically (daily, on by default), and optionally download and install them without asking. **Check Now** checks right away. Off in builds from Xcode. |
@@ -150,7 +152,8 @@ Open the menu bar icon > **Settings...**
 | Dictionary (Settings sidebar) | Words Whisper keeps getting wrong and what to type instead, for example `swift ui` → `SwiftUI` or `cooper netties` → `Kubernetes`. Matches whole words in any letter case. Leave the right side empty to delete a word, or the left side empty to only teach Whisper the spelling. |
 | Teach Whisper these words (Dictionary) | Gives Whisper the "Verbly types" words as a prompt before each dictation, so it spells them right more often. On by default. If Whisper copies the word list instead of hearing you, Verbly transcribes again without it. |
 
-Verbly is English only: the language is forced to English, so even the multilingual large models output English.
+Dictation is English only: the language is forced to English, so even the multilingual large models output English.
+Only the translate key uses other languages.
 
 To use Fn/Globe, also set System Settings > Keyboard > "Press 🌐 key to" > **Do Nothing**.
 
@@ -174,6 +177,9 @@ so for daily use copy `Verbly.app` to `/Applications` (Product > Show Build Fold
 | Esc does not cancel | Accessibility is not granted. |
 | Voice edit says "Select some text first" | Verbly could not read a selection. Select the text again (it must be in a text field you can type in), then hold the edit key. |
 | Voice edit says "AI model is still loading" | Wait for Settings > AI cleanup to show the model as ready. The first time it downloads about 0.7 GB. |
+| The pill says "Translating needs a Large speech model" | Base and Small know English only. Pick Large v3 in Settings > Speech model (or use **Use Large v3** in Settings > Translate), or set "I speak" to English. |
+| The pill says "Translation model is still loading" | Wait for Settings > Translate to show the model as ready. TranslateGemma downloads about 2.2 GB the first time. |
+| Translate mode typed the wrong language | Whisper guessed your language wrong, which happens with short phrases and close languages. Set "I speak" in Settings > Translate. |
 | Voice edit pasted the result in the wrong place | You clicked elsewhere while it was working. If you switch apps, Verbly copies the result instead, so you can paste it with Cmd+V. |
 | A sound plays when you use Right Command in shortcuts | Same as Right Option: the edit key starts listening before Verbly can tell it is a shortcut. Pick another edit key, or turn off Play sounds. |
 | Output says "Thank you." on silence | Raise the silence threshold in `Transcriber.swift` (`0.003` to `0.006`). |
@@ -222,22 +228,31 @@ Voice edit:
 Select text ──► Hold edit key ──► Read selection ──► Release ──► Whisper ──► MLX model rewrites ──► Paste over the selection
                                   (Accessibility,                (your       the selection as the
                                    or Cmd+C)                      instruction) instruction asks
+
+Translate mode (own key, off by default):
+Hold translate key ──► Record ──► Release ──► Whisper in the language you spoke ──► Translation model ──► Dictionary ──► Paste
+                                              (Large v3, detects it or you pick it)  (TranslateGemma, or the
+                                                                                      AI cleanup model)
 ```
+
+Whisper's own "translate to English" task is not used: both Large models in Verbly are Large v3 Turbo,
+which OpenAI did not train for translation, so it would return the original language.
 
 | File | Job |
 |---|---|
 | `VerblyApp.swift` | App entry, menu bar icon |
 | `DictationController.swift` | State machine that wires everything together |
 | `Permissions.swift` | Microphone, Accessibility and Input Monitoring checks and prompts |
-| `HotkeyMonitor.swift` | Global push-to-talk and voice edit keys (`CGEventTap`, listen only), plus Esc and shortcuts while one is held |
+| `HotkeyMonitor.swift` | Global push-to-talk, voice edit and translate keys (`CGEventTap`, listen only), plus Esc and shortcuts while one is held |
 | `AudioRecorder.swift` | Microphone to 16 kHz mono Float32 (`AVAudioEngine`, `AVAudioConverter`), on the mic chosen in Settings |
 | `Microphones.swift` | Lists the Mac's microphones with Core Audio and follows plugging in and out |
 | `Transcriber.swift` | Audio to text with WhisperKit, with your dictionary words as a prompt |
 | `StreamingTranscription.swift`, `StreamingChunker.swift` | Optional streaming: cuts the recording at pauses, transcribes each phrase while you talk and shows the words in the pill |
 | `Cleaner.swift` | Removes tags like `[BLANK_AUDIO]` and filler words, fixes spacing and capitalization |
 | `VoiceCommands.swift` | Spoken commands: line breaks, punctuation, "scratch that", "press enter" (and "Karma." heard for "comma") |
-| `LLMCleaner.swift` | AI cleanup with a small MLX model, plus `CleanupGuard`, which drops any result that is not a cleaned copy of what you said. Also runs voice edits |
+| `LLMCleaner.swift` | AI cleanup with a small MLX model, plus `CleanupGuard`, which drops any result that is not a cleaned copy of what you said. Also runs voice edits and translations (including TranslateGemma) |
 | `VoiceEdit.swift` | The voice edit prompt and examples, plus `EditGuard`, which strips what small models add around an edit ("Here is the shorter version:") |
+| `Translation.swift` | Translate mode: the languages, when to translate, and the check on what the model returns |
 | `AppStyles.swift` | The tone for each app (casual, email, code, notes) |
 | `CustomDictionary.swift` | Your word replacements, applied last, and the words given to Whisper as hints |
 | `DictationHistory.swift` | The last 20 dictations for the menu |

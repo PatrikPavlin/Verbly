@@ -22,7 +22,8 @@ struct StoredModel: Identifiable, Equatable, Sendable {
 ///   in case the rename could not move it). Every Whisper model there that is not the one
 ///   picked in Settings is unused, including ones from older versions of the app.
 /// - AI cleanup (MLX): the Hugging Face cache (~/.cache/huggingface/hub), which other apps
-///   can share, so only the repos in `CleanupModel.all` are ever touched there.
+///   can share, so only the repos of the AI models Verbly offers (cleanup and translation) are ever
+///   touched there.
 ///
 /// The models picked in Settings are always kept, even while AI cleanup is turned off.
 /// Pure Foundation, so it can be tested without WhisperKit or MLX.
