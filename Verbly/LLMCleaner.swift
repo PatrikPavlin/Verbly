@@ -311,6 +311,14 @@ enum CleanupGuard {
         if Double(outWords.count) > Double(inWords.count) * 1.25 + 4 { return nil }
         if Double(outWords.count) < Double(inWords.count) * 0.4 { return nil }
 
+        // Cleanup drops fillers and the words a correction replaces, never whole sentences.
+        // A long dictation can keep 40% of its words and still lose its greeting and two
+        // sentences, so also count the longer words (4+ letters) that are gone. Fillers,
+        // small words and number words ("twenty three" becomes "23") do not count.
+        let longWords = Set(inWords.filter { $0.count >= 4 && !ignoredWords.contains($0) })
+        let dropped = longWords.subtracting(outWords).count
+        if dropped > max(4, longWords.count * 3 / 10) { return nil }
+
         // Almost every output word must come from the input. An answer ("Paris") or a
         // poem brings new words. Allow 1 in 10 for fixes like "gonna" -> "going to".
         let known = Set(inWords)
@@ -319,6 +327,18 @@ enum CleanupGuard {
 
         return text
     }
+
+    /// Words cleanup may remove or turn into digits: fillers, small words, spoken numbers.
+    private static let ignoredWords: Set<String> = [
+        "like", "know", "basically", "actually", "literally", "really", "just", "wait",
+        "okay", "well", "mean", "kind", "sort", "yeah", "guess", "anyway", "totally", "honestly",
+        "that", "this", "then", "there", "with", "have", "from", "what", "would", "will", "been",
+        "zero", "four", "five", "nine", "seven", "eight", "three", "eleven", "twelve",
+        "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",
+        "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+        "hundred", "thousand", "million", "billion", "percent", "dollars", "euros",
+        "first", "second", "third", "fourth", "fifth", "point",
+    ]
 
     /// Lowercased words without numbers, so "three" -> "3" and list numbering do not count.
     private static func words(_ s: String) -> [String] {

@@ -16,8 +16,9 @@ final class PillWindow {
     private var hideWork: DispatchWorkItem?
 
     /// The panel is a little bigger than the pill, so its shadow and the spring
-    /// animation are not cut off at the edges.
-    private static let size = NSSize(width: 240, height: 72)
+    /// animation are not cut off at the edges. Wide enough for the live text of
+    /// streaming transcription (see LiveTextView); the rest of the panel is clear.
+    private static let size = NSSize(width: 480, height: 72)
 
     func show(controller: DictationController) {
         if panel == nil {
@@ -35,6 +36,7 @@ final class PillWindow {
             p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
             p.contentView = NSHostingView(rootView: PillView(controller: controller,
                                                              levels: controller.levels,
+                                                             live: controller.liveText,
                                                              presence: presence))
             panel = p
         }

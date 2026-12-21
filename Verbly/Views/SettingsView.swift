@@ -24,6 +24,7 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.appStyles) private var appStyles = true
     @AppStorage(SettingsKey.handsFree) private var handsFree = true
     @AppStorage(SettingsKey.aiCleanup) private var aiCleanup = true
+    @AppStorage(SettingsKey.streaming) private var streaming = false
 
     var body: some View {
         TabView {
@@ -186,6 +187,12 @@ struct SettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+
+                Toggle("Streaming transcription", isOn: $streaming)
+                    .disabled(controller.state == .recording)
+                Text("Shows the words in the pill while you speak, and pastes almost right away when you let go. Voice commands, AI cleanup and the dictionary still run at the end. Uses more battery while you dictate, most with the large models.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
 
                 if let error = controller.lastError {
                     Text(error)
