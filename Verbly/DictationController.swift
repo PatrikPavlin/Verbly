@@ -158,11 +158,12 @@ final class DictationController: ObservableObject {
         let dictationKey = PushToTalkKey.with(id: defaults.string(forKey: SettingsKey.pushToTalkKey)) ?? .rightOption
         pushToTalkKey = dictationKey
         voiceEditEnabled = defaults.bool(forKey: SettingsKey.voiceEdit)
-        voiceEditKey = PushToTalkKey.editKey(savedID: defaults.string(forKey: SettingsKey.voiceEditKey),
-                                             dictationKey: dictationKey)
+        let editKey = PushToTalkKey.editKey(savedID: defaults.string(forKey: SettingsKey.voiceEditKey),
+                                            dictationKey: dictationKey)
+        voiceEditKey = editKey
         translateEnabled = defaults.bool(forKey: SettingsKey.translate) // missing = off
         translateKey = PushToTalkKey.translateKey(savedID: defaults.string(forKey: SettingsKey.translateKey),
-                                                  taken: [dictationKey, voiceEditKey])
+                                                  taken: [dictationKey, editKey])
         translateTarget = defaults.string(forKey: SettingsKey.translateTarget) ?? Translation.defaultTarget
         translateSpoken = defaults.string(forKey: SettingsKey.translateSpoken) ?? Translation.autoDetect
         translator = Translator.with(id: defaults.string(forKey: SettingsKey.translator)) ?? .default
