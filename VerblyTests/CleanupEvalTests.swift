@@ -18,7 +18,12 @@ final class CleanupEvalTests: XCTestCase {
 
         var report = "# Verbly AI cleanup test\n\n"
         report += "\(Date().formatted(date: .abbreviated, time: .shortened)), "
-        report += "\(ProcessInfo.processInfo.physicalMemory / 1_073_741_824) GB memory\n"
+        report += "\(ProcessInfo.processInfo.physicalMemory / 1_073_741_824) GB memory, "
+        #if DEBUG
+        report += "Debug build (slower than the real app)\n"
+        #else
+        report += "Release build\n"
+        #endif
 
         for model in models {
             let cleaner = LLMCleaner()

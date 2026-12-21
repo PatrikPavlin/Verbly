@@ -23,6 +23,8 @@ scripts/eval-cleanup.sh
 ```
 
 `scripts/eval-cleanup.sh better` tests the Better model, `scripts/eval-cleanup.sh all` both.
+It builds Verbly in Release, because the AI model runs several times slower in the Debug
+build that Cmd+R in Xcode makes. Add `--debug` to test that build instead.
 Quit Verbly first on a Mac with 8 GB of memory. It takes a few minutes the first time (it
 builds the app), then about a minute.
 
@@ -52,6 +54,8 @@ Verbly cleanup: piece 2/2, 33 words, answer thrown away after 1.4 s (lost words:
 ```
 
 So you see at once whether a messy result came from the model, the guard or the time limit.
+The times are slower than in the real app: Xcode's Debug build runs the AI model several
+times slower than the Release build people download.
 
 ## 3. The read-aloud script
 
