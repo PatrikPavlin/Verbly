@@ -1,18 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3A3D46"/><stop offset="1" stop-color="#17181C"/></linearGradient><linearGradient id="w" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#5EE7FF"/><stop offset="0.5" stop-color="#8B7BFF"/><stop offset="1" stop-color="#FF7AD9"/></linearGradient><filter id="glow"><feGaussianBlur stdDeviation="10" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-<filter id="sh" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="12" stdDeviation="14" flood-opacity="0.28"/></filter>
-<linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.22"/><stop offset="0.5" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1A1A1C"/><stop offset="1" stop-color="#0B0B0C"/></linearGradient>
+<filter id="grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="7" result="n"/><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncA type="table" tableValues="0 0.07"/></feComponentTransfer><feComposite in2="SourceGraphic" operator="in"/></filter>
+<filter id="sh" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="12" stdDeviation="14" flood-opacity="0.30"/></filter>
 <clipPath id="clip"><rect x="100" y="100" width="824" height="824" rx="185" ry="185"/></clipPath>
 </defs>
-<g filter="url(#sh)"><rect x="100" y="100" width="824" height="824" rx="185" ry="185" fill="url(#g)"/></g>
-<g clip-path="url(#clip)"><rect x="232" y="412" width="560" height="200" rx="100" fill="#0B0B0F" stroke="#fff" stroke-opacity="0.18" stroke-width="3"/><g filter="url(#glow)"><rect x="324.0" y="492.0" width="24" height="40" rx="12.0" fill="url(#w)" />
-<rect x="368.0" y="472.0" width="24" height="80" rx="12.0" fill="url(#w)" />
-<rect x="412.0" y="447.0" width="24" height="130" rx="12.0" fill="url(#w)" />
-<rect x="456.0" y="467.0" width="24" height="90" rx="12.0" fill="url(#w)" />
-<rect x="500.0" y="442.0" width="24" height="140" rx="12.0" fill="url(#w)" />
-<rect x="544.0" y="467.0" width="24" height="90" rx="12.0" fill="url(#w)" />
-<rect x="588.0" y="447.0" width="24" height="130" rx="12.0" fill="url(#w)" />
-<rect x="632.0" y="472.0" width="24" height="80" rx="12.0" fill="url(#w)" />
-<rect x="676.0" y="492.0" width="24" height="40" rx="12.0" fill="url(#w)" /></g><rect x="100" y="100" width="824" height="824" rx="185" ry="185" fill="url(#gloss)"/></g>
-<rect x="100" y="100" width="824" height="824" rx="185" ry="185" fill="none" stroke="#fff" stroke-opacity="0.12" stroke-width="3"/>
+<g filter="url(#sh)"><rect x="100" y="100" width="824" height="824" rx="185" ry="185" fill="#121213"/></g>
+<g clip-path="url(#clip)"><rect x="100" y="100" width="824" height="824" rx="185" ry="185" fill="#fff" filter="url(#grain)"/><rect x="255.0" y="467.0" width="46" height="90.0" rx="23.0" fill="#F2F2F0" fill-opacity="1"/><rect x="333.0" y="427.0" width="46" height="170.0" rx="23.0" fill="#F2F2F0" fill-opacity="1"/><rect x="411.0" y="377.0" width="46" height="270.0" rx="23.0" fill="#F2F2F0" fill-opacity="1"/><rect x="489.0" y="322.0" width="46" height="380.0" rx="23.0" fill="#F2F2F0" fill-opacity="1"/><rect x="567.0" y="377.0" width="46" height="270.0" rx="23.0" fill="#F2F2F0" fill-opacity="1"/><rect x="645.0" y="427.0" width="46" height="170.0" rx="23.0" fill="#F2F2F0" fill-opacity="1"/><rect x="723.0" y="467.0" width="46" height="90.0" rx="23.0" fill="#F2F2F0" fill-opacity="1"/></g>
+<rect x="100" y="100" width="824" height="824" rx="185" ry="185" fill="none" stroke="#fff" stroke-opacity="0.07" stroke-width="3"/>
 </svg>
