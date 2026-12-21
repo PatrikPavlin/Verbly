@@ -1,7 +1,7 @@
 import AppKit
 
 /// The sound played when dictation starts, chosen in Settings. Soft by default.
-/// The custom ones are in Verbly/StartSounds (made by design/sounds/make-start-sounds.py).
+/// The custom ones are in Verbly/DictationSounds (made by design/sounds/make-sounds.py).
 enum StartSound: String, CaseIterable, Identifiable {
     case soft, rise, bubble, click
     /// The macOS "Tink" sound Verbly used before.
@@ -42,15 +42,56 @@ enum StartSound: String, CaseIterable, Identifiable {
     }
 }
 
+/// The sound played when dictation stops, chosen in Settings. Pop by default.
+/// The custom ones mirror the start sounds: they go down where those go up.
+enum StopSound: String, CaseIterable, Identifiable {
+    /// The macOS "Pop" sound, Verbly's stop sound from the start.
+    case pop
+    case soft, fall, bubble, click
+    /// No stop sound; the start sound still plays.
+    case off
+
+    static let `default` = StopSound.pop
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .pop:    return "Pop"
+        case .soft:   return "Soft"
+        case .fall:   return "Fall"
+        case .bubble: return "Bubble"
+        case .click:  return "Click"
+        case .off:    return "None"
+        }
+    }
+
+    /// The file in the app (without .wav), or the macOS sound's name. nil = no sound.
+    var soundName: NSSound.Name? {
+        switch self {
+        case .pop:    return "Pop"
+        case .soft:   return "VerblyStopSoft"
+        case .fall:   return "VerblyStopFall"
+        case .bubble: return "VerblyStopBubble"
+        case .click:  return "VerblyStopClick"
+        case .off:    return nil
+        }
+    }
+
+    static func with(id: String?) -> StopSound? {
+        id.flatMap(StopSound.init(rawValue:))
+    }
+}
+
 /// Short, quiet sounds for start, stop, cancel and hands-free lock. Turned on and off in Settings.
 @MainActor
 enum DictationSound {
-    case start(StartSound), stop, cancel, lock
+    case start(StartSound), stop(StopSound), cancel, lock
 
     private var name: NSSound.Name? {
         switch self {
         case .start(let sound): return sound.soundName
-        case .stop:   return "Pop"
+        case .stop(let sound):  return sound.soundName
         case .cancel: return "Funk"
         case .lock:   return "Morse"
         }

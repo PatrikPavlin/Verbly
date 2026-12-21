@@ -133,7 +133,8 @@ Open the menu bar icon > **Settings...**
 | Push-to-talk key | Right Option (default), Right Command, Right Control or Fn. Takes effect right away. |
 | Speech model | Base (default, fast), Small, Large v3 (most accurate, recommended) or Large v3 Turbo (fastest large model, 16 GB+ memory). A new model is downloaded the first time you pick it; the old one keeps working until it is ready. |
 | Play sounds | A sound when recording starts and stops, another one when you cancel. On by default. |
-| Start sound | The sound when you press the key: Soft (default), Rise, Bubble, Click, Tink (the old one) or None. You hear each one as you pick it. The stop sound stays the same. |
+| Start sound | The sound when you press the key: Soft (default), Rise, Bubble, Click, Tink (the old one) or None. You hear each one as you pick it. |
+| Stop sound | The sound when the recording ends: Pop (default), Soft, Fall, Bubble, Click or None. They mirror the start sounds. |
 | Double-tap for hands-free | Double-tap the key to keep listening without holding it. On by default. |
 | Voice commands | Line breaks, punctuation, "scratch that" and "press enter" (see Everyday use, or "All voice commands" in Settings). On by default. Turn it off if you need to type those words. |
 | Clean up with AI | Removes filler words and false starts and fixes punctuation with a small model on your Mac. On by default. Off frees its memory. |
@@ -224,7 +225,7 @@ Hold key ──► Record mic ──► Release key ──► Whisper (on-device
 | `AppStyles.swift` | The tone for each app (casual, email, code, notes) |
 | `CustomDictionary.swift` | Your word replacements, applied last, and the words given to Whisper as hints |
 | `DictationHistory.swift` | The last 20 dictations for the menu |
-| `Sounds.swift`, `StartSounds/` | Start, stop and cancel sounds. The start sounds are made by `design/sounds/make-start-sounds.py` |
+| `Sounds.swift`, `DictationSounds/` | Start, stop and cancel sounds. Verbly's own sounds are made by `design/sounds/make-sounds.py` |
 | `AppUpdater.swift` | Auto updates with [Sparkle](https://sparkle-project.org), from appcast.xml on the latest GitHub release |
 | `TextInserter.swift` | Clipboard + Cmd+V, then restores your clipboard |
 | `PillWindow.swift`, `SettingsWindow.swift`, `Views/` | Menu, settings, floating pill and waveform |

@@ -33,13 +33,17 @@ final class StartSoundTests: XCTestCase {
         XCTAssertNil(StartSound.with(id: nil))
         XCTAssertNil(StartSound.with(id: "missing"))
         XCTAssertNil(StartSound.off.soundName)
+        XCTAssertEqual(StopSound.with(id: "fall"), .fall)
+        XCTAssertEqual(StopSound.default.soundName, "Pop")
+        XCTAssertNil(StopSound.off.soundName)
     }
 
-    /// The app's own start sounds are in the app and short enough: DictationController drops
-    /// the first 0.15 s of a recording so the mic does not pass the sound on to Whisper.
+    /// The app's own sounds are in the app and short enough: DictationController drops the
+    /// first 0.15 s of a recording so the mic does not pass the start sound on to Whisper.
     func testBundledSoundsExistAndAreShort() throws {
-        let bundled = StartSound.allCases.compactMap(\.soundName).filter { $0.hasPrefix("Verbly") }
-        XCTAssertEqual(bundled.count, 4)
+        let bundled = (StartSound.allCases.compactMap(\.soundName) + StopSound.allCases.compactMap(\.soundName))
+            .filter { $0.hasPrefix("Verbly") }
+        XCTAssertEqual(bundled.count, 8)
         for name in bundled {
             let url = try XCTUnwrap(Bundle.main.url(forResource: name, withExtension: "wav"), "\(name).wav is not in the app")
             let file = try AVAudioFile(forReading: url)

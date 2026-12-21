@@ -7,6 +7,7 @@ enum SettingsKey {
     static let model = "model"
     static let playSounds = "playSounds"       // on by default
     static let startSound = "startSound"       // StartSound id; missing = Soft
+    static let stopSound = "stopSound"         // StopSound id; missing = Pop
     static let voiceCommands = "voiceCommands" // on by default
     static let aiCleanup = "aiCleanup"         // on by default
     static let cleanupModel = "cleanupModel"
@@ -123,6 +124,9 @@ final class DictationController: ObservableObject {
     private var playsSounds: Bool { UserDefaults.standard.bool(forKey: SettingsKey.playSounds) }
     private var startSound: StartSound {
         StartSound.with(id: UserDefaults.standard.string(forKey: SettingsKey.startSound)) ?? .default
+    }
+    private var stopSound: StopSound {
+        StopSound.with(id: UserDefaults.standard.string(forKey: SettingsKey.stopSound)) ?? .default
     }
     private var voiceCommandsEnabled: Bool { UserDefaults.standard.bool(forKey: SettingsKey.voiceCommands) }
     private var dictionaryHintsEnabled: Bool { UserDefaults.standard.bool(forKey: SettingsKey.dictionaryHints) }
@@ -489,7 +493,7 @@ final class DictationController: ObservableObject {
         var samples = recorder.stop()
         endHandsFree()
 
-        if playsSounds { DictationSound.stop.play() }
+        if playsSounds { DictationSound.stop(stopSound).play() }
         if playedStartSound {
             samples = Array(samples.dropFirst(Self.startSoundSamples))
         }

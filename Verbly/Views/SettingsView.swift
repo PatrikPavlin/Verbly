@@ -19,6 +19,7 @@ struct SettingsView: View {
 
     @AppStorage(SettingsKey.playSounds) private var playSounds = true
     @AppStorage(SettingsKey.startSound) private var startSound = StartSound.default.id
+    @AppStorage(SettingsKey.stopSound) private var stopSound = StopSound.default.id
     @AppStorage(SettingsKey.voiceCommands) private var voiceCommands = true
     @AppStorage(SettingsKey.appStyles) private var appStyles = true
     @AppStorage(SettingsKey.handsFree) private var handsFree = true
@@ -89,7 +90,15 @@ struct SettingsView: View {
                     .onChange(of: startSound) {
                         DictationSound.start(StartSound.with(id: startSound) ?? .default).play()
                     }
-                    Text("Plays when you press the key. The stop sound stays the same.")
+                    Picker("Stop sound", selection: $stopSound) {
+                        ForEach(StopSound.allCases) { sound in
+                            Text(sound.title).tag(sound.id)
+                        }
+                    }
+                    .onChange(of: stopSound) {
+                        DictationSound.stop(StopSound.with(id: stopSound) ?? .default).play()
+                    }
+                    Text("Start plays when you press the key, stop when the recording ends. You hear each sound as you pick it.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

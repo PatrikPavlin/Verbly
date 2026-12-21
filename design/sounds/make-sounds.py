@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Makes Verbly's start sounds (Verbly/StartSounds/*.wav), so they can be tuned and remade.
+"""Makes Verbly's start and stop sounds (Verbly/DictationSounds/*.wav), so they can be tuned and remade.
 
-    python3 design/sounds/make-start-sounds.py
+    python3 design/sounds/make-sounds.py
 
-Needs numpy. Every sound is at most 0.15 s long: DictationController drops the first 0.15 s
-of each recording, so the mic does not pass the start sound on to Whisper.
+Needs numpy. Every start sound is at most 0.15 s long: DictationController drops the first
+0.15 s of each recording, so the mic does not pass the start sound on to Whisper. The stop
+sounds mirror the start sounds (they go down where those go up) and are kept as short.
 """
 import wave
 from pathlib import Path
@@ -12,7 +13,7 @@ from pathlib import Path
 import numpy as np
 
 RATE = 44_100
-OUT = Path(__file__).resolve().parents[2] / "Verbly" / "StartSounds"
+OUT = Path(__file__).resolve().parents[2] / "Verbly" / "DictationSounds"
 MAX_SECONDS = 0.15
 
 
@@ -70,6 +71,36 @@ def click():
     return (noise * envelope(n, 0.001, 0.004) + body)
 
 
+def soft_stop():
+    """Soft, going down a little: "done"."""
+    return tone(0.14, 620, 500, harmonics=((1, 1.0), (2, 0.12)), attack=0.006, decay=0.04)
+
+
+def fall():
+    """Rise in reverse: two soft notes going down, like "off"."""
+    first = tone(0.06, 880, harmonics=((1, 1.0), (2, 0.08)), attack=0.004, decay=0.03)
+    second = tone(0.09, 660, harmonics=((1, 1.0), (2, 0.08)), attack=0.004, decay=0.035)
+    out = np.zeros(int(0.15 * RATE))
+    out[: len(first)] += first
+    start = int(0.055 * RATE)
+    out[start : start + len(second)] += second
+    return out
+
+
+def bubble_stop():
+    """A drop going down: a fast downward sweep."""
+    return tone(0.09, 1000, 360, harmonics=((1, 1.0),), attack=0.003, decay=0.03)
+
+
+def click_stop():
+    """The click, a little lower, so start and stop sound different."""
+    rng = np.random.default_rng(11)
+    n = int(0.05 * RATE)
+    noise = np.convolve(rng.standard_normal(n), np.ones(16) / 16, mode="same") * 0.6
+    body = tone(0.05, 1100, 950, harmonics=((1, 1.0),), attack=0.001, decay=0.007)
+    return noise * envelope(n, 0.001, 0.004) + body
+
+
 def write(name, samples, peak=0.5):
     assert len(samples) / RATE <= MAX_SECONDS + 1e-9, f"{name} is longer than {MAX_SECONDS} s"
     samples = samples / np.max(np.abs(samples)) * peak
@@ -88,3 +119,7 @@ if __name__ == "__main__":
     write("VerblyStartRise", rise())
     write("VerblyStartBubble", bubble())
     write("VerblyStartClick", click(), peak=0.45)
+    write("VerblyStopSoft", soft_stop())
+    write("VerblyStopFall", fall())
+    write("VerblyStopBubble", bubble_stop())
+    write("VerblyStopClick", click_stop(), peak=0.45)
