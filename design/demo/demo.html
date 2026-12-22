@@ -1,0 +1,150 @@
+<!doctype html>
+<!-- The README's demo animation. make-demo.mjs calls render(seconds) for each frame.
+     The pill copies Verbly/Views/PillView.swift and WaveformView.swift; keep them in step. -->
+<html lang="en">
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    width: 800px; height: 450px; overflow: hidden; position: relative;
+    background: #17181c; color: #f2f2f0;
+    font-family: -apple-system, "SF Pro Text", Inter, sans-serif;
+  }
+  .window {
+    position: absolute; left: 90px; top: 34px; width: 620px; height: 206px;
+    background: #fbfbfa; color: #1c1c1e; border-radius: 12px; overflow: hidden;
+  }
+  .bar { height: 34px; background: #ececea; display: flex; align-items: center; gap: 8px; padding: 0 14px; }
+  .bar i { width: 11px; height: 11px; border-radius: 50%; background: #c9c9c6; }
+  .bar span { flex: 1; text-align: center; margin-right: 49px; font-size: 12.5px; font-weight: 600; color: #6b6b6e; }
+  .text { padding: 18px 24px; font-size: 19px; line-height: 1.5; }
+  .text p { min-height: 28.5px; }
+  .text p + p { margin-top: 8px; }
+  .fresh { background: rgba(80, 130, 255, var(--glow)); border-radius: 4px; box-shadow: 0 0 0 3px rgba(80, 130, 255, var(--glow)); }
+  .caret { display: inline-block; width: 2px; height: 22px; background: #2f6bff; vertical-align: -4px; margin-left: 2px; }
+
+  .said { position: absolute; left: 40px; width: 720px; top: 258px; height: 66px; text-align: center; }
+  .said small { display: block; font-size: 12px; color: rgba(255, 255, 255, .5); margin-bottom: 7px; }
+  .said div { font-size: 16.5px; line-height: 1.4; }
+  .said b { font-weight: 400; opacity: 0; }
+  .said b.on { opacity: .92; }
+  .said b.drop.on { color: #ff9b8f; }
+
+  .key {
+    position: absolute; left: 90px; bottom: 47px; height: 42px; padding: 0 14px; border-radius: 9px;
+    display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600;
+    background: #2a2b31; border: 1px solid #44454d; box-shadow: 0 3px 0 #0b0b0d; color: #c9c9ce;
+  }
+  .key.down { transform: translateY(3px); box-shadow: none; background: #f2f2f0; color: #111; border-color: #f2f2f0; }
+  .state { position: absolute; right: 90px; bottom: 58px; font-size: 13px; color: rgba(255, 255, 255, .55); }
+
+  .pill {
+    position: absolute; left: 50%; bottom: 50px; height: 36px; padding: 0 14px; border-radius: 18px;
+    display: flex; align-items: center; justify-content: center; gap: 6px; transform-origin: 50% 100%;
+    background: #08080a; border: .75px solid rgba(255, 255, 255, .22);
+  }
+  .wave { display: flex; align-items: center; gap: 2.5px; height: 24px; }
+  .wave i { width: 3px; border-radius: 2px; background: #fff; }
+  .dots { display: flex; gap: 5px; align-items: center; }
+  .dots i { width: 5px; height: 5px; border-radius: 50%; background: #fff; }
+</style>
+
+<div class="window">
+  <div class="bar"><i></i><i></i><i></i><span>Notes</span></div>
+  <div class="text" id="text"></div>
+</div>
+<div class="said"><small id="label"></small><div id="said"></div></div>
+<div class="key" id="key">⌥ right option</div>
+<div class="pill" id="pill"></div>
+<div class="state" id="state"></div>
+
+<script>
+  // What was said and what Verbly typed, word for word from a run of scripts/eval-cleanup.sh
+  // (Gemma 3 1B, 8 GB Mac). [Brackets] mark the words the cleanup removed.
+  const TAKES = [
+    { said: "What time does [the, uh,] the train to Ljubljana leave tomorrow morning?",
+      typed: "What time does the train to Ljubljana leave tomorrow morning?" },
+    { said: "Send the invoice to [Peter. No, wait, send it to] Maja, she handles the payments now.",
+      typed: "Send the invoice to Maja, she handles the payments now." },
+  ];
+  const REST = 0.6, WORD = 0.27, TAIL = 0.35, WHISPER = 0.6, POLISH = 0.8, READ = 2.2, END = 1.2;
+
+  let start = 0;
+  for (const take of TAKES) {
+    let dropped = false;
+    take.words = take.said.split(" ").map(word => {
+      if (word.startsWith("[")) dropped = true;
+      const result = { text: word.replace(/[\[\]]/g, ""), dropped };
+      if (word.includes("]")) dropped = false;
+      return result;
+    });
+    take.down = start + REST;
+    take.up = take.down + 0.25 + take.words.length * WORD + TAIL;
+    take.polish = take.up + WHISPER;
+    take.done = take.polish + POLISH;
+    start = take.end = take.done + READ;
+  }
+  window.duration = start + END;
+
+  const $ = id => document.getElementById(id);
+  const clamp = x => Math.max(0, Math.min(1, x));
+
+  // Loudness at time t: speech-like, and the same in every run.
+  const level = t => 0.12 + 0.5 * Math.abs(Math.sin(t * 7.3) * Math.sin(t * 3.1 + 1)) + 0.25 * Math.abs(Math.sin(t * 17.7));
+
+  function wave(t, take) {
+    let bars = "";
+    for (let i = 0; i < 18; i++) {
+      const distance = i < 9 ? 8 - i : i - 9;
+      const at = t - distance * 0.05;
+      const loud = at > take.down + 0.2 && at < take.up - 0.2 ? level(at) : 0;
+      const height = Math.max(3, Math.sqrt(Math.min(1, loud)) * 24 * (1 - distance / 9 * 0.45));
+      bars += `<i style="height:${height.toFixed(1)}px"></i>`;
+    }
+    return `<div class="wave">${bars}</div>`;
+  }
+
+  function dots(t) {
+    return `<div class="dots">${[0, 1, 2].map(i => {
+      const w = (Math.sin(t * 6 - i * 0.9) + 1) / 2;
+      return `<i style="opacity:${0.3 + 0.7 * w};transform:scale(${0.8 + 0.25 * w})"></i>`;
+    }).join("")}</div>`;
+  }
+
+  const SPARKLES = `<svg width="13" height="13" viewBox="0 0 24 24" fill="#fff"><path d="M9 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM19 2l1 3 3 1-3 1-1 3-1-3-3-1 3-1zM18 15l1 2.500 2.500 1-2.500 1-1 2.500-1-2.500-2.500-1 2.500-1z"/></svg>`;
+
+  window.render = t => {
+    const index = TAKES.findIndex(take => t < take.end);
+    const take = TAKES[index < 0 ? TAKES.length - 1 : index];
+    const over = index < 0;
+
+    // The note: every finished take, with the newest one lit up for a moment.
+    const typed = TAKES.filter(x => t >= x.done);
+    const lines = typed.map(x => `<p><span class="fresh" style="--glow:${(0.28 * (1 - clamp((t - x.done - 0.4) / 0.8))).toFixed(3)}">${x.typed}</span>`);
+    const caret = `<span class="caret" style="opacity:${t % 1.06 < 0.53 ? 1 : 0}"></span>`;
+    if (typed.length < TAKES.length) lines.push("<p>");
+    $("text").innerHTML = lines.map((line, i) => line + (i === lines.length - 1 ? caret : "") + "</p>").join("");
+
+    // What you say, word by word. The removed words are coloured once the text is typed.
+    const heard = over ? 0 : Math.floor((t - take.down - 0.25) / WORD) + 1;
+    const cleaned = t >= take.polish;
+    $("label").textContent = over || t < take.down ? "" : "You say";
+    $("said").innerHTML = over ? "" : take.words.map((word, i) =>
+      `<b class="${i < heard ? "on" : ""} ${word.dropped && cleaned ? "drop" : ""}">${word.text}</b>`).join(" ");
+
+    const down = !over && t >= take.down && t < take.up;
+    $("key").className = down ? "key down" : "key";
+    $("state").textContent = over || t < take.down ? "Hold the key and talk"
+      : down ? "Listening" : t < take.polish ? "Transcribing" : t < take.done ? "Cleaning up" : "Typed";
+
+    // The pill: in on the key press, out when the text is typed.
+    const shown = over ? 0 : clamp((t - take.down) / 0.18) * (1 - clamp((t - take.done) / 0.18));
+    const pill = $("pill");
+    pill.style.opacity = shown;
+    pill.style.transform = `translate(-50%, ${(1 - shown) * 10}px) scale(${0.6 + 0.4 * shown})`;
+    pill.innerHTML = down || t < take.down ? wave(t, take) : cleaned ? SPARKLES + dots(t) : dots(t);
+    pill.style.width = down || t < take.down ? "126px" : "88px";
+  };
+  render(0);
+</script>
+</html>
