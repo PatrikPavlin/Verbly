@@ -128,8 +128,8 @@ the path from your voice to the text.
 
 ## Contributors
 
-- **[Patrik Pavlin](https://github.com/PatrikPavlin)**: creator, design decisions and testing
-- **[Claude](https://claude.com/claude-code)** (Anthropic's AI): co-developer
+- **[Patrik Pavlin](https://github.com/PatrikPavlin)**: author, design decisions and testing
+- **[Claude](https://claude.com/claude-code)** (Anthropic's AI): co-author
 
 Verbly stands on [WhisperKit](https://github.com/argmaxinc/argmax-oss-swift) and OpenAI's Whisper for speech,
 [MLX](https://github.com/ml-explore/mlx-swift-lm) for the AI models and [Sparkle](https://sparkle-project.org) for updates.
