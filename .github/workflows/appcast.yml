@@ -18,6 +18,11 @@ on:
 permissions:
   contents: write # to replace appcast.xml on the release
 
+# Publishing sends "published" and "edited" at the same moment. One run at a time, or both
+# replace appcast.xml at once and one of them fails.
+concurrency:
+  group: appcast-${{ github.event.release.tag_name || inputs.version }}
+
 jobs:
   notes:
     runs-on: ubuntu-latest
