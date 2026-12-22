@@ -23,6 +23,8 @@ enum SettingsKey {
     static let translateTarget = "translateTarget" // language code or "same"; missing = English
     static let translateSpoken = "translateSpoken" // language code or "auto"; missing = auto
     static let translator = "translator"       // Translator id; missing = TranslateGemma
+    static let countStats = "countStats"       // on by default
+    static let typingSpeed = "typingSpeed"     // words a minute; missing = DictationStats.defaultTypingSpeed
 }
 
 /// The state machine that wires everything together:
@@ -95,6 +97,9 @@ final class DictationController: ObservableObject {
     /// The last 20 dictations, for Recent Dictations in the menu. Memory only.
     @Published private(set) var history = DictationHistory()
 
+    /// Words, time and apps per day, for Settings > Stats. Numbers only, saved on this Mac.
+    let stats = StatsStore()
+
     /// Live mic loudness for the waveform. A separate object, so 20 level updates per
     /// second redraw only the pill and not the whole menu bar menu.
     let levels = AudioLevels()
@@ -126,6 +131,7 @@ final class DictationController: ObservableObject {
     private var cleanupLoad: Task<Void, Never>?
     /// The app you were in when you pressed the key, for its cleanup tone.
     private var targetBundleID = ""
+    private var targetAppName: String?
     /// Ends a quick tap that was not followed by a second press (see `keyReleased`).
     private var pendingLockTimer: Task<Void, Never>?
     private let pill = PillWindow()
@@ -167,6 +173,7 @@ final class DictationController: ObservableObject {
             SettingsKey.handsFree: true,
             SettingsKey.dictionaryHints: true,
             SettingsKey.voiceEdit: true,
+            SettingsKey.countStats: true,
         ])
         let dictationKey = PushToTalkKey.with(id: defaults.string(forKey: SettingsKey.pushToTalkKey)) ?? .rightOption
         pushToTalkKey = dictationKey
@@ -722,6 +729,7 @@ final class DictationController: ObservableObject {
         recordingID = UUID()
         clearNotice()
         targetBundleID = AppStyles.frontmostBundleID
+        targetAppName = NSWorkspace.shared.frontmostApplication?.localizedName
         recordingMode = .holding
         levels.reset() // no leftover waveform from last time
         // Runs on the audio thread, so hop to the main actor.
@@ -790,6 +798,7 @@ final class DictationController: ObservableObject {
     private func finishRecording() {
         guard state == .recording else { return }
         let recorded = recorder.stop()
+        let stopped = Date()
         var samples = recorded
         endHandsFree()
         let session = streaming
@@ -806,7 +815,7 @@ final class DictationController: ObservableObject {
         }
         if isTranslating {
             session?.cancel()
-            finishTranslate(samples)
+            finishTranslate(samples, stopped: stopped)
             return
         }
         let useVoiceCommands = voiceCommandsEnabled
@@ -844,6 +853,7 @@ final class DictationController: ObservableObject {
                 if !text.isEmpty {
                     TextInserter.insert(text)
                     history.add(text)
+                    countInStats(text, stopped: stopped)
                 }
                 // "... press enter": send the chat message, after the paste has landed.
                 if pressEnter { TextInserter.pressReturn(afterPaste: !text.isEmpty) }
@@ -998,7 +1008,7 @@ final class DictationController: ObservableObject {
     /// Writes down what was said in its own language, translates it unless it already is
     /// in the target language, and pastes it. No voice commands or AI cleanup: both are
     /// made for English dictation. The dictionary still applies.
-    private func finishTranslate(_ samples: [Float]) {
+    private func finishTranslate(_ samples: [Float], stopped: Date) {
         let spoken = translateSpoken == Translation.autoDetect ? nil : translateSpoken
         let target = translateTarget
         let engine = translator == .translateGemma ? translationModel : cleaner
@@ -1034,6 +1044,7 @@ final class DictationController: ObservableObject {
                 if !text.isEmpty {
                     TextInserter.insert(text)
                     history.add(text)
+                    countInStats(text, stopped: stopped)
                 }
             } catch {
                 lastError = "Transcription failed: \(error.localizedDescription)"
@@ -1080,6 +1091,18 @@ final class DictationController: ObservableObject {
         noticeTimer?.cancel()
         noticeTimer = nil
         pillNotice = nil
+    }
+
+    // MARK: Stats
+
+    /// Adds a dictation or translation that was just typed to the stats. Voice edits are not
+    /// counted: they rewrite text that is already there, so there is no typing to compare with.
+    private func countInStats(_ text: String, stopped: Date) {
+        guard UserDefaults.standard.bool(forKey: SettingsKey.countStats) else { return }
+        stats.record(text,
+                     speaking: stopped.timeIntervalSince(recordingStart),
+                     waiting: Date().timeIntervalSince(stopped),
+                     appID: targetBundleID, appName: targetAppName)
     }
 
     // MARK: History

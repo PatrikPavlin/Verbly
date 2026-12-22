@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The parts of Settings, in the order of the sidebar.
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case dictation, commands, cleanup, voiceEdit, translate, speech, dictionary, general
+    case dictation, commands, cleanup, voiceEdit, translate, speech, dictionary, stats, general
 
     var id: String { rawValue }
 
@@ -16,6 +16,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .translate:  return "Translate"
         case .speech:     return "Speech model"
         case .dictionary: return "Dictionary"
+        case .stats:      return "Stats"
         case .general:    return "General"
         }
     }
@@ -29,6 +30,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .translate:  return "globe"
         case .speech:     return "cpu"
         case .dictionary: return "character.book.closed"
+        case .stats:      return "chart.bar.fill"
         case .general:    return "gearshape"
         }
     }
@@ -42,6 +44,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .translate:  return "Speak one language, and Verbly types another."
         case .speech:     return "The Whisper model that turns your voice into text."
         case .dictionary: return "Names and words Whisper keeps getting wrong."
+        case .stats:      return "What you dictated, and the time it saved you."
         case .general:    return "Login, storage and updates."
         }
     }
@@ -128,6 +131,7 @@ struct SettingsView: View {
         case .translate:  translatePane
         case .speech:     speechPane
         case .dictionary: DictionarySettingsView(dictionary: controller.dictionary)
+        case .stats:      StatsSettingsView(store: controller.stats)
         case .general:    generalPane
         }
     }
@@ -965,7 +969,7 @@ private struct SidebarButton: View {
     }
 }
 
-// MARK: Building blocks
+// MARK: Building blocks (StatsView uses some of them too)
 
 private struct PaneHeader: View {
     let pane: SettingsPane
@@ -988,7 +992,7 @@ private struct PaneHeader: View {
 }
 
 /// Rows on one soft card.
-private struct SettingsCard<Content: View>: View {
+struct SettingsCard<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -1001,7 +1005,7 @@ private struct SettingsCard<Content: View>: View {
 }
 
 /// A title, an optional caption under it, and a control on the right.
-private struct SettingRow<Control: View>: View {
+struct SettingRow<Control: View>: View {
     let title: String
     let caption: String?
     @ViewBuilder var control: Control
@@ -1033,7 +1037,7 @@ private struct SettingRow<Control: View>: View {
 }
 
 /// A row with a switch on the right.
-private struct ToggleRow: View {
+struct ToggleRow: View {
     let title: String
     let caption: String?
     @Binding var isOn: Bool
@@ -1054,7 +1058,7 @@ private struct ToggleRow: View {
     }
 }
 
-private struct CardDivider: View {
+struct CardDivider: View {
     var body: some View {
         Rectangle()
             .fill(Theme.hairline)
@@ -1097,7 +1101,7 @@ private struct BusyRow: View {
 }
 
 /// Small capitals above a card.
-private struct SectionLabel: View {
+struct SectionLabel: View {
     let text: String
     init(_ text: String) { self.text = text }
 
@@ -1112,7 +1116,7 @@ private struct SectionLabel: View {
 }
 
 /// Small grey text under a card.
-private struct Footnote: View {
+struct Footnote: View {
     let text: String
     init(_ text: String) { self.text = text }
 
@@ -1125,7 +1129,7 @@ private struct Footnote: View {
     }
 }
 
-private struct PrivacyNote: View {
+struct PrivacyNote: View {
     let text: String
 
     var body: some View {

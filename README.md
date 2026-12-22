@@ -9,7 +9,7 @@ tidies up what you said: no "um", no false starts, proper punctuation.
 There is no cloud, no account and no subscription.
 
 > Status: MVP (hotkey, recording, on-device Whisper, AI cleanup, hands-free mode, per-app tone, paste, menu bar,
-> floating pill, settings, custom dictionary, sounds, cancel, voice commands, dictation history, voice edit, optional streaming transcription, optional translate mode).
+> floating pill, settings, custom dictionary, sounds, cancel, voice commands, dictation history, voice edit, optional streaming transcription, optional translate mode, stats and a share card).
 
 ## Install
 
@@ -114,6 +114,7 @@ Xcode asks you to **Trust & Enable** the `MLXHuggingFace` macros once. Click it,
 | Edit text by voice | **Select text** in any app, hold the **edit key** (Right Command by default) and say what to change: "make it shorter", "more formal", "fix the grammar", "turn this into bullet points", "translate to Spanish". Release, and the AI model rewrites the selection in place. A pencil shows in the pill. Cmd+Z in the app brings the old text back. Say the instruction in English; the text itself can be in any language the model knows. |
 | Speak one language, type another | Turn on Settings > **Translate** first (off by default). Hold the **translate key** (Right Control by default) and speak in any language Whisper knows; Verbly types it in the language you picked, for example Slovene in, English or Spanish out. A globe shows in the pill. Needs a Large v3 speech model unless you speak English. Your push-to-talk key keeps dictating exactly as before. |
 | Get back lost text | Menu bar icon > **Recent**, click one to copy it, then paste with Cmd+V. It keeps the last 20, in memory only, so they are gone when Verbly quits. |
+| See the time you saved | Settings > **Stats**: time saved compared with typing, words, speaking speed, streak and top apps. **Copy Image** or **Save Image** makes a card to post. |
 | Use a shortcut with the same key | Just use it. Pressing another key while holding the push-to-talk key (Option+arrow, Option+e for accents) cancels the dictation quietly. |
 
 ## Why each permission is needed
@@ -150,6 +151,7 @@ Open the menu bar icon > **Settings...**
 | Storage | Lists the speech and AI models you downloaded but no longer use, with their size. **Delete Unused Models** removes them; the models picked above always stay. A deleted model downloads again if you pick it later. |
 | Updates | Check for updates automatically (daily, on by default), and optionally download and install them without asking. **Check Now** checks right away. Off in builds from Xcode. |
 | Launch at login | Starts Verbly when you log in. If macOS asks, approve it in System Settings > General > Login Items. |
+| Stats (Settings sidebar) | **Your typing speed** (50 words a minute by default) is what time saved is compared with. **Count my dictations** (on by default) turns counting off, **Reset Stats** starts over. |
 | Dictionary (Settings sidebar) | Words Whisper keeps getting wrong and what to type instead, for example `swift ui` → `SwiftUI` or `cooper netties` → `Kubernetes`. Matches whole words in any letter case. Leave the right side empty to delete a word, or the left side empty to only teach Whisper the spelling. |
 | Teach Whisper these words (Dictionary) | Gives Whisper the "Verbly types" words as a prompt before each dictation, so it spells them right more often. On by default. If Whisper copies the word list instead of hearing you, Verbly transcribes again without it. |
 
@@ -258,10 +260,11 @@ which OpenAI did not train for translation, so it would return the original lang
 | `AppStyles.swift` | The tone for each app (casual, email, code, notes) |
 | `CustomDictionary.swift` | Your word replacements, applied last, and the words given to Whisper as hints |
 | `DictationHistory.swift` | The last 20 dictations for the menu |
+| `DictationStats.swift`, `StatsStore.swift` | Words, seconds and words per app for each day, saved in `~/Library/Application Support/Verbly/stats.json`. Numbers and app names only, never the text |
 | `Sounds.swift`, `DictationSounds/` | Start, stop and cancel sounds. Verbly's own sounds are made by `design/sounds/make-sounds.py` |
 | `AppUpdater.swift` | Auto updates with [Sparkle](https://sparkle-project.org), from appcast.xml on the latest GitHub release |
 | `TextInserter.swift` | Clipboard + Cmd+V, then restores your clipboard. Reads the selected text for voice edit |
-| `PillWindow.swift`, `SettingsWindow.swift`, `Views/` | Menu, settings, floating pill and waveform |
+| `PillWindow.swift`, `SettingsWindow.swift`, `Views/` | Menu, settings, stats, share card, floating pill and waveform |
 
 Project settings (no App Sandbox, Hardened Runtime with Audio Input, `LSUIElement`, Swift 5 language mode)
 live in `project.yml`, `Verbly/Info.plist` and `Verbly/Verbly.entitlements`.
