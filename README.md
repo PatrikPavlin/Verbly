@@ -13,9 +13,9 @@ Free, open source and fully offline. No cloud, no account, no subscription.
 [![MIT license](https://img.shields.io/badge/license-MIT-111111)](LICENSE)
 [![Built with Claude](https://img.shields.io/badge/built_with-Claude-d97757)](#contributors)
 
-<img src="design/demo/demo.gif" width="800" alt="Holding Right Option and saying 'Send the invoice to Peter. No, wait, send it to Maja, she handles the payments now.' Verbly types 'Send the invoice to Maja, she handles the payments now.'">
+<img src="design/demo/demo.gif" width="800" alt="Holding Right Option and saying 'Send the invoice to Peter. No, wait, send it to Maya, she handles the payments now.' Verbly types 'Send the invoice to Maya, she handles the payments now.'">
 
-<sub>An animation of the real thing: both results are word for word what Verbly's AI cleanup typed on a MacBook with 8 GB of memory.</sub>
+<sub>An animation of real results: what Verbly's AI cleanup typed on a MacBook with 8 GB of memory, with two names changed.</sub>
 
 </div>
 

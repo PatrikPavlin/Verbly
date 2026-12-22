@@ -59,13 +59,13 @@
 <div class="state" id="state"></div>
 
 <script>
-  // What was said and what Verbly typed, word for word from a run of scripts/eval-cleanup.sh
+  // What was said and what Verbly typed, from a run of scripts/eval-cleanup.sh with two names changed
   // (Gemma 3 1B, 8 GB Mac). [Brackets] mark the words the cleanup removed.
   const TAKES = [
-    { said: "What time does [the, uh,] the train to Ljubljana leave tomorrow morning?",
-      typed: "What time does the train to Ljubljana leave tomorrow morning?" },
-    { said: "Send the invoice to [Peter. No, wait, send it to] Maja, she handles the payments now.",
-      typed: "Send the invoice to Maja, she handles the payments now." },
+    { said: "What time does [the, uh,] the train to New York leave tomorrow morning?",
+      typed: "What time does the train to New York leave tomorrow morning?" },
+    { said: "Send the invoice to [Peter. No, wait, send it to] Maya, she handles the payments now.",
+      typed: "Send the invoice to Maya, she handles the payments now." },
   ];
   const REST = 0.6, WORD = 0.27, TAIL = 0.35, WHISPER = 0.6, POLISH = 0.8, READ = 2.2, END = 1.2;
 
