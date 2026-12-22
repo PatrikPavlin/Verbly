@@ -145,13 +145,7 @@ struct SettingsView: View {
                 CardDivider()
                 SettingRow("Push-to-talk key",
                            caption: controller.pushToTalkKey == .fn ? Self.fnNote : "Hold it to dictate. Esc while holding cancels; any other key (a shortcut such as Option+arrow) cancels quietly.") {
-                    Picker("Push-to-talk key", selection: keyBinding) {
-                        ForEach(PushToTalkKey.all, id: \.id) { key in
-                            Text(key.name).tag(key.id)
-                        }
-                    }
-                    .compactMenuPicker()
-                    .disabled(controller.state == .recording)
+                    KeyPicker(title: "Push-to-talk key", role: .dictate, controller: controller)
                 }
                 CardDivider()
                 ToggleRow("Double-tap for hands-free",
@@ -196,6 +190,7 @@ struct SettingsView: View {
         }
     }
 
+    private static let keyNote = "Each action has its own key. Greyed-out keys are used by another action."
     private static let fnNote = "Also set System Settings > Keyboard > \"Press 🌐 key to\" > Do Nothing, or Fn opens the emoji picker too."
 
     // MARK: Voice commands
@@ -298,15 +293,9 @@ struct SettingsView: View {
                     CardDivider()
                     SettingRow("Edit key",
                                caption: controller.voiceEditKey == .fn
-                                   ? "Picking the push-to-talk key swaps the two. " + Self.fnNote
-                                   : "Picking the push-to-talk key swaps the two.") {
-                        Picker("Edit key", selection: editKeyBinding) {
-                            ForEach(PushToTalkKey.all, id: \.id) { key in
-                                Text(key.name).tag(key.id)
-                            }
-                        }
-                        .compactMenuPicker()
-                        .disabled(controller.state == .recording)
+                                   ? Self.keyNote + " " + Self.fnNote
+                                   : Self.keyNote) {
+                        KeyPicker(title: "Edit key", role: .edit, controller: controller)
                     }
                 }
             }
@@ -341,15 +330,9 @@ struct SettingsView: View {
                     CardDivider()
                     SettingRow("Translate key",
                                caption: controller.translateKey == .fn
-                                   ? "Picking a key another feature uses swaps the two. " + Self.fnNote
-                                   : "Picking a key another feature uses swaps the two.") {
-                        Picker("Translate key", selection: translateKeyBinding) {
-                            ForEach(PushToTalkKey.all, id: \.id) { key in
-                                Text(key.name).tag(key.id)
-                            }
-                        }
-                        .compactMenuPicker()
-                        .disabled(controller.state == .recording)
+                                   ? Self.keyNote + " " + Self.fnNote
+                                   : Self.keyNote) {
+                        KeyPicker(title: "Translate key", role: .translate, controller: controller)
                     }
                     CardDivider()
                     SettingRow("Type in",
@@ -701,28 +684,10 @@ struct SettingsView: View {
         )
     }
 
-    private var editKeyBinding: Binding<String> {
-        Binding(
-            get: { controller.voiceEditKey.id },
-            set: { id in
-                if let key = PushToTalkKey.with(id: id) { controller.setVoiceEditKey(key) }
-            }
-        )
-    }
-
     private var translateBinding: Binding<Bool> {
         Binding(
             get: { controller.translateEnabled },
             set: { controller.setTranslate($0) }
-        )
-    }
-
-    private var translateKeyBinding: Binding<String> {
-        Binding(
-            get: { controller.translateKey.id },
-            set: { id in
-                if let key = PushToTalkKey.with(id: id) { controller.setKey(key, for: .translate) }
-            }
         )
     }
 
@@ -754,15 +719,6 @@ struct SettingsView: View {
             get: { controller.cleanupModel.id },
             set: { id in
                 if let model = CleanupModel.with(id: id) { controller.setCleanupModel(model) }
-            }
-        )
-    }
-
-    private var keyBinding: Binding<String> {
-        Binding(
-            get: { controller.pushToTalkKey.id },
-            set: { id in
-                if let key = PushToTalkKey.with(id: id) { controller.setPushToTalkKey(key) }
             }
         )
     }
@@ -888,6 +844,36 @@ struct DictionarySettingsView: View {
 
             Footnote("For names, brands and code terms. Matches whole words in any letter case. Leave the right side empty to delete a word, or the left side empty to only teach Whisper the spelling.")
         }
+    }
+}
+
+/// The key of one action. Keys that another action uses are greyed out, with that action's
+/// name, so two actions can never share a key.
+///
+/// A Menu and not a Picker, so that single keys can be greyed out.
+private struct KeyPicker: View {
+    let title: String
+    let role: HotkeyRole
+    @ObservedObject var controller: DictationController
+
+    var body: some View {
+        let chosen = controller.key(for: role)
+        Menu(chosen.name) {
+            ForEach(PushToTalkKey.all, id: \.id) { key in
+                let user = controller.action(using: key, besides: role)
+                let label = user.map { "\(key.name) (used by \($0.title))" } ?? key.name
+                // A Toggle in a menu is an item with a tick.
+                Toggle(label, isOn: Binding(
+                    get: { key == chosen },
+                    set: { _ in controller.setKey(key, for: role) }
+                ))
+                .disabled(user != nil)
+            }
+        }
+        .fixedSize()
+        .disabled(controller.state == .recording)
+        .accessibilityLabel(title)
+        .accessibilityValue(chosen.name)
     }
 }
 
