@@ -299,28 +299,35 @@ final class DictationController: ObservableObject {
         settingsWindow.show(controller: self)
     }
 
-    /// Takes effect right away: the next key press uses the new key.
-    /// Picking the voice edit or translate key swaps the two keys.
-    func setPushToTalkKey(_ key: PushToTalkKey) {
-        setKey(key, for: .dictate)
+    private var keys: HotkeyAssignment {
+        HotkeyAssignment(dictate: pushToTalkKey, edit: voiceEditKey, translate: translateKey)
+    }
+
+    /// The actions that are turned on. Dictation always is.
+    private var activeRoles: Set<HotkeyRole> {
+        var roles: Set<HotkeyRole> = [.dictate]
+        if voiceEditEnabled { roles.insert(.edit) }
+        if translateEnabled { roles.insert(.translate) }
+        return roles
     }
 
     func key(for role: HotkeyRole) -> PushToTalkKey {
-        switch role {
-        case .dictate:   return pushToTalkKey
-        case .edit:      return voiceEditKey
-        case .translate: return translateKey
-        }
+        keys[role]
     }
 
-    /// Each role has its own key, so picking a key that another role uses swaps the two.
+    /// The other action that uses `key`, or nil if `role` can have it.
+    func action(using key: PushToTalkKey, besides role: HotkeyRole) -> HotkeyRole? {
+        keys.action(using: key, besides: role, active: activeRoles)
+    }
+
+    /// Takes effect right away: the next key press uses the new key.
+    /// Does nothing if another action uses the key; Settings greys those out.
     func setKey(_ key: PushToTalkKey, for role: HotkeyRole) {
-        let old = self.key(for: role)
-        guard key != old, state != .recording else { return }
-        if let other = HotkeyRole.allCases.first(where: { $0 != role && self.key(for: $0) == key }) {
-            store(old, for: other)
+        let old = keys
+        guard state != .recording, let new = old.picking(key, for: role, active: activeRoles) else { return }
+        for changed in HotkeyRole.allCases where new[changed] != old[changed] {
+            store(new[changed], for: changed)
         }
-        store(key, for: role)
     }
 
     private func store(_ key: PushToTalkKey, for role: HotkeyRole) {
@@ -348,11 +355,6 @@ final class DictationController: ObservableObject {
         UserDefaults.standard.set(enabled, forKey: SettingsKey.voiceEdit)
         hotkey.editKey = enabled ? voiceEditKey : nil
         updateAIModel()
-    }
-
-    /// Picking the push-to-talk or translate key swaps the two keys.
-    func setVoiceEditKey(_ key: PushToTalkKey) {
-        setKey(key, for: .edit)
     }
 
     // MARK: Translate settings

@@ -44,6 +44,58 @@ struct PushToTalkKey: Equatable {
 /// Which key was pressed: the push-to-talk key, the voice edit key or the translate key.
 enum HotkeyRole: CaseIterable {
     case dictate, edit, translate
+
+    /// The action's name in Settings.
+    var title: String {
+        switch self {
+        case .dictate:   return "Dictation"
+        case .edit:      return "Voice edit"
+        case .translate: return "Translate"
+        }
+    }
+}
+
+/// The key of each action. No two actions ever have the same key.
+struct HotkeyAssignment: Equatable {
+    var dictate: PushToTalkKey
+    var edit: PushToTalkKey
+    var translate: PushToTalkKey
+
+    subscript(role: HotkeyRole) -> PushToTalkKey {
+        get {
+            switch role {
+            case .dictate:   return dictate
+            case .edit:      return edit
+            case .translate: return translate
+            }
+        }
+        set {
+            switch role {
+            case .dictate:   dictate = newValue
+            case .edit:      edit = newValue
+            case .translate: translate = newValue
+            }
+        }
+    }
+
+    /// The other action that already uses `key`, so `role` cannot have it. An action that is
+    /// turned off (not in `active`) does not hold on to its key.
+    func action(using key: PushToTalkKey, besides role: HotkeyRole, active: Set<HotkeyRole>) -> HotkeyRole? {
+        HotkeyRole.allCases.first { $0 != role && active.contains($0) && self[$0] == key }
+    }
+
+    /// The keys after picking `key` for `role`, or nil if another action uses it. If the key
+    /// belonged to an action that is turned off, that one gets the old key of `role`, so
+    /// turning it on later never gives two actions the same key.
+    func picking(_ key: PushToTalkKey, for role: HotkeyRole, active: Set<HotkeyRole>) -> HotkeyAssignment? {
+        guard action(using: key, besides: role, active: active) == nil else { return nil }
+        var new = self
+        if let off = HotkeyRole.allCases.first(where: { $0 != role && self[$0] == key }) {
+            new[off] = self[role]
+        }
+        new[role] = key
+        return new
+    }
 }
 
 /// Marks the key presses Verbly posts itself (Cmd+C, Cmd+V, Return), so the key tap
