@@ -90,7 +90,9 @@ then click **Check for Updates...** in the old copy.
    - `MARKETING_VERSION`: the version people see, for example `"0.1.0"` → `"0.2.0"`.
    - `CURRENT_PROJECT_VERSION`: add 1, for example `"1"` → `"2"`. Auto updates compare this number,
      so a release that does not raise it reaches nobody. The GitHub build stops if you forget.
-3. Commit and push.
+3. In `.github/release-notes.md`, write what is new under **What's new** and update the version in the
+   `.dmg` file name. This text becomes the release page, and **What's new** shows in the update window.
+4. Commit and push.
 
 The tag must match `MARKETING_VERSION`: version `0.2.0` is tag `v0.2.0`.
 
@@ -106,7 +108,7 @@ git push origin v0.1.0
 2. When it is green, open **Releases**. There is a **draft** release with
    `Verbly-0.1.0.dmg`, `Verbly-0.1.0.zip`, `SHA256SUMS.txt` and `appcast.xml` attached.
    If the `SPARKLE_PRIVATE_KEY` secret is missing, the build stops with an error instead.
-3. Click the pencil, write what is new under **What's new**, and press **Publish release**.
+3. Read the text once more (the pencil changes it), then press **Publish release**.
    Everyone's Verbly offers the update within a day.
 
 To only check that the build works, without a release: **Actions > Release > Run workflow**.
